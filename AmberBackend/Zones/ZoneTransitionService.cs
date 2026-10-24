@@ -92,6 +92,52 @@ namespace AmberBackend.Zones
             }
         }
 
+        /// <summary>
+        /// Transition a player to a destination zone at a specific position (used for edge-crossing).
+        /// </summary>
+        public void TransitionPlayerToZone(string playerId, string sourceZoneId, string destZoneId, TilePosition destPosition)
+        {
+            var session = _sessionManager.GetSession(playerId);
+            if (session == null)
+            {
+                Console.WriteLine($"[ZoneTransition] Session not found for {playerId}");
+                return;
+            }
+
+            var sourceZone = _zoneManager.GetZone(sourceZoneId);
+            var destZone = _zoneManager.GetZone(destZoneId);
+
+            if (sourceZone == null || destZone == null)
+            {
+                Console.WriteLine($"[ZoneTransition] Invalid zones: {sourceZoneId} -> {destZoneId}");
+                return;
+            }
+
+            Console.WriteLine($"[ZoneTransition] Edge-crossing {playerId}: {sourceZoneId} -> {destZoneId} at ({destPosition.X},{destPosition.Y})");
+
+            // Save to DB with new zone
+            _playerService.UpdatePlayerPosition(playerId, destPosition, destZoneId);
+
+            // Remove from source zone (mobs targeting this player will lose them)
+            sourceZone.RemovePlayer(playerId);
+
+            // Notify other players in source zone
+            if (session.WebSocket.State == WebSocketState.Open)
+            {
+                var removeMsg = new { type = "entity_removed", playerId = playerId };
+                BroadcastToZoneExcept(sourceZoneId, playerId, removeMsg);
+            }
+
+            // Add to destination zone
+            destZone.AddPlayer(playerId, destPosition);
+            _sessionManager.SetPlayerZone(playerId, destZoneId);
+
+            // Tell the client
+            SendZoneChangeMessage(session.WebSocket, destZoneId, destPosition);
+
+            Console.WriteLine($"[ZoneTransition] {playerId} entered {destZoneId} at ({destPosition.X},{destPosition.Y})");
+        }
+
         private void BroadcastToZoneExcept(string zoneId, string excludePlayerId, object message)
         {
             var json = JsonConvert.SerializeObject(message);

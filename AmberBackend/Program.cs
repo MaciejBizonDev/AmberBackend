@@ -67,8 +67,6 @@ public class Program
         {
             zoneManager.CreateZone(zoneDef);  // NPCs + portals loaded inside CreateZone
                                               // After the zone creation loop, temporary Phase A verification:
-            Console.WriteLine($"[GridTest] West of test_zone: {zoneManager.GetNeighbor("test_zone", ZoneManager.GridDirection.West)}");
-            Console.WriteLine($"[GridTest] East of west_zone: {zoneManager.GetNeighbor("west_zone", ZoneManager.GridDirection.East)}");
         }
 
         database.CleanupOldPlayers(daysInactive: 30);

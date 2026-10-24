@@ -21,6 +21,11 @@ namespace AmberBackend.Zones
         public string ZoneId { get; }
         public string Name { get; }
 
+        public int MinX { get; private set; }
+        public int MinY { get; private set; }
+        public int MaxX { get; private set; }
+        public int MaxY { get; private set; }
+
         // Zone-specific services
         public MovementService MovementService { get; }
         public CombatService CombatService { get; }
@@ -48,6 +53,11 @@ namespace AmberBackend.Zones
         public Zone(ZoneDefinition definition, TilemapRepository tilemaps, GridAStarPathfinder pathfinder)
         {
             ZoneId = definition.ZoneId;
+            Name = definition.Name;
+            MinX = definition.MinX;
+            MinY = definition.MinY;
+            MaxX = definition.MaxX;
+            MaxY = definition.MaxY;
             Name = definition.Name;
 
             _tilemaps = tilemaps;

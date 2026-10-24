@@ -1,6 +1,7 @@
-﻿using System;
+﻿using AmberBackend.Database;
+using AmberBackend.Movement;
+using System;
 using System.Collections.Generic;
-using AmberBackend.Database;
 
 namespace AmberBackend.Zones
 {
@@ -105,6 +106,37 @@ namespace AmberBackend.Zones
         public (int x, int y)? GetGridPosition(string zoneId)
         {
             return _zoneGridPositions.TryGetValue(zoneId, out var pos) ? pos : null;
+        }
+
+        /// <summary>
+        /// Given a position outside the current zone, find which adjacent world zone contains it.
+        /// Returns (zoneId, position) or null if no adjacent zone contains it.
+        /// Uses continuous coordinates - the position carries over directly.
+        /// </summary>
+        public string FindAdjacentZoneContaining(string currentZoneId, TilePosition pos)
+        {
+            // Only world zones participate in edge-crossing
+            if (!_zoneGridPositions.ContainsKey(currentZoneId))
+                return null;
+
+            // Check all 4 cardinal neighbors
+            foreach (GridDirection dir in System.Enum.GetValues(typeof(GridDirection)))
+            {
+                var neighborId = GetNeighbor(currentZoneId, dir);
+                if (neighborId == null) continue;
+
+                var neighbor = GetZone(neighborId);
+                if (neighbor == null) continue;
+
+                // Does the neighbor's bounds contain this position? (continuous coords)
+                if (pos.X >= neighbor.MinX && pos.X <= neighbor.MaxX &&
+                    pos.Y >= neighbor.MinY && pos.Y <= neighbor.MaxY)
+                {
+                    return neighborId;
+                }
+            }
+
+            return null;
         }
 
         public Zone GetZone(string zoneId)

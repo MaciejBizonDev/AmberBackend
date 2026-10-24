@@ -241,6 +241,24 @@ public class MessageHandlerService
         if (update == null) return;
 
         var newPosition = new TilePosition { X = update.x, Y = update.y };
+
+        // EDGE-CROSSING: is the new position outside this zone but inside a neighbor?
+        bool outsideCurrentZone = newPosition.X < zone.MinX || newPosition.X > zone.MaxX ||
+                                   newPosition.Y < zone.MinY || newPosition.Y > zone.MaxY;
+
+        if (outsideCurrentZone)
+        {
+            var neighborId = _zoneManager.FindAdjacentZoneContaining(session.CurrentZoneId, newPosition);
+            if (neighborId != null)
+            {
+                // Transition to the neighbor zone at the same (continuous) position
+                _zoneTransitionService.TransitionPlayerToZone(playerId, session.CurrentZoneId, neighborId, newPosition);
+                return; // transition handles everything
+            }
+            // else: outside bounds with no neighbor → fall through, normal update will reject it
+        }
+
+        // Normal within-zone movement
         zone.MovementService.OnPositionUpdate(playerId, newPosition);
 
         var portal = zone.CheckForPortal(newPosition);
@@ -562,6 +580,8 @@ public class MessageHandlerService
 
         await Task.CompletedTask;
     }
+
+
 }
 
 // NEW: Message types
