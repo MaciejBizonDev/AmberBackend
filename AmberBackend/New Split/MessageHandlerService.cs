@@ -166,6 +166,8 @@ public class MessageHandlerService
                 }
             };
 
+
+
             var json = JsonConvert.SerializeObject(response);
             var buf = Encoding.UTF8.GetBytes(json);
             await ws.SendAsync(buf, WebSocketMessageType.Text, true, CancellationToken.None);
@@ -184,6 +186,18 @@ public class MessageHandlerService
             await ws.SendAsync(snapshotBuf, WebSocketMessageType.Text, true, CancellationToken.None);
 
             Console.WriteLine($"[MessageHandler] Sent state snapshot to {playerId}: {snapshot.Count} entities");
+
+            // Send neighbor zone data (for seamless world)
+            var neighborData = _zoneManager.BuildNeighborData(zoneId);
+            var neighborMsg = new
+            {
+                type = "neighbor_zones",
+                neighbors = neighborData
+            };
+            var neighborJson = JsonConvert.SerializeObject(neighborMsg);
+            var neighborBuf = Encoding.UTF8.GetBytes(neighborJson);
+            await ws.SendAsync(neighborBuf, WebSocketMessageType.Text, true, CancellationToken.None);
+            Console.WriteLine($"[MessageHandler] Sent {neighborData.Count} neighbor zones to {playerId}");
 
             var abilities = _abilityRepository.LoadPlayerAbilities(playerId);
             var abilitiesMessage = new

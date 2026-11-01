@@ -139,6 +139,73 @@ namespace AmberBackend.Zones
             return null;
         }
 
+        public enum GridDirection8 { N, NE, E, SE, S, SW, W, NW }
+
+        /// <summary>
+        /// Get all 8 surrounding world zones (null entries where no zone exists).
+        /// </summary>
+        public Dictionary<GridDirection8, string> GetAllNeighbors(string zoneId)
+        {
+            var result = new Dictionary<GridDirection8, string>();
+            if (!_zoneGridPositions.TryGetValue(zoneId, out var pos))
+                return result;
+
+            var offsets = new Dictionary<GridDirection8, (int dx, int dy)>
+            {
+                { GridDirection8.N,  (0, 1) },
+                { GridDirection8.NE, (1, 1) },
+                { GridDirection8.E,  (1, 0) },
+                { GridDirection8.SE, (1, -1) },
+                { GridDirection8.S,  (0, -1) },
+                { GridDirection8.SW, (-1, -1) },
+                { GridDirection8.W,  (-1, 0) },
+                { GridDirection8.NW, (-1, 1) },
+            };
+
+            foreach (var kvp in offsets)
+            {
+                var neighborPos = (pos.x + kvp.Value.dx, pos.y + kvp.Value.dy);
+                if (_worldGrid.TryGetValue(neighborPos, out var neighborId))
+                {
+                    result[kvp.Key] = neighborId;
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Build the neighbor-zones payload for a player entering a zone.
+        /// Each neighbor includes its bounds + walkable tiles.
+        /// </summary>
+        public List<object> BuildNeighborData(string zoneId)
+        {
+            var neighbors = GetAllNeighbors(zoneId);
+            var payload = new List<object>();
+
+            foreach (var kvp in neighbors)
+            {
+                var neighborId = kvp.Value;
+                var neighborZone = GetZone(neighborId);
+                if (neighborZone == null) continue;
+
+                var walkData = neighborZone.MovementService.GetWalkabilityData();
+
+                payload.Add(new
+                {
+                    zoneId = neighborId,
+                    direction = kvp.Key.ToString(),
+                    minX = walkData.MinX,
+                    minY = walkData.MinY,
+                    maxX = walkData.MaxX,
+                    maxY = walkData.MaxY,
+                    walkableTiles = walkData.WalkableTiles.Select(t => new { x = t.X, y = t.Y })
+                });
+            }
+
+            return payload;
+        }
+
         public Zone GetZone(string zoneId)
         {
             return _zones.TryGetValue(zoneId, out var zone) ? zone : null;
