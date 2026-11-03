@@ -26,6 +26,15 @@ public class Program
 
         var tilemaps = new TilemapRepository("Resources/Tilemaps");
         var pathfinder = new GridAStarPathfinder();
+        var spatialGrid = new AmberBackend.Spatial.SpatialGrid();
+        // PHASE 1 TEST
+        var testGrid = new AmberBackend.Spatial.SpatialGrid();
+        testGrid.UpdateEntity("test_a", new TilePosition(5, 5));
+        testGrid.UpdateEntity("test_b", new TilePosition(7, 5));
+        testGrid.UpdateEntity("test_c", new TilePosition(100, 100));
+        var nearby = testGrid.QueryNearby(new TilePosition(5, 5), 30);
+        Console.WriteLine($"[SpatialTest] Near (5,5) r30: {string.Join(", ", nearby)}");
+        Console.WriteLine($"[SpatialTest] {testGrid.EntityCount} entities, {testGrid.CellCount} cells");
 
         var database = new PlayerDatabase(dbHost, dbPort, dbName, dbUser, dbPassword);
         var playerService = new PlayerService(database);
