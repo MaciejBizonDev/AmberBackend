@@ -42,7 +42,7 @@ public class MovementService
         };
         _entityFacing[entityId] = Direction.Down;
         _spatialGrid.UpdateEntity(entityId, position);
-        Console.WriteLine($"[MovementService] Registered {entityId} at ({position.X}, {position.Y})");
+        Console.WriteLine($"[MovementService] Registered {entityId} at ({position.X}, {position.Y}) | grid: {_spatialGrid.EntityCount} entities");
     }
 
     public void RemoveEntity(string entityId)
