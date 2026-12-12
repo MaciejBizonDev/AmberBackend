@@ -19,18 +19,20 @@ namespace AmberBackend.Zones
         private WebSocketServer _webSocketServer;
         private readonly ZoneRepository _zoneRepository;
         public const int ZONE_SIZE = 100;
+        private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
         public enum GridDirection { North, South, East, West }
         private readonly Dictionary<(int x, int y), string> _worldGrid = new();
         private readonly Dictionary<string, (int x, int y)> _zoneGridPositions = new();
 
 
-        public ZoneManager(TilemapRepository tilemaps, GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository)
+        public ZoneManager(TilemapRepository tilemaps, GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid)
         {
             _tilemaps = tilemaps;
             _pathfinder = pathfinder;
             _enemyRepository = enemyRepository;
             _zoneRepository = zoneRepository;
-            _enemyTemplates = enemyRepository.LoadTemplates(); // Load templates once at startup
+            _enemyTemplates = enemyRepository.LoadTemplates();
+            _spatialGrid = spatialGrid;
         }
 
         // Set the WebSocketServer after construction
@@ -51,7 +53,7 @@ namespace AmberBackend.Zones
                 throw new InvalidOperationException("WebSocketServer must be set before creating zones");
             }
 
-            var zone = new Zone(definition, _tilemaps, _pathfinder);
+            var zone = new Zone(definition, _tilemaps, _pathfinder, _spatialGrid);
             zone.SetBroadcaster(_webSocketServer);
 
             // Load enemy spawns from DB for this zone

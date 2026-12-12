@@ -50,7 +50,7 @@ namespace AmberBackend.Zones
         private readonly Dictionary<string, NpcSpawnPoint> _npcSpawns = new Dictionary<string, NpcSpawnPoint>();
         private int _statsBroadcastCounter = 0;
 
-        public Zone(ZoneDefinition definition, TilemapRepository tilemaps, GridAStarPathfinder pathfinder)
+        public Zone(ZoneDefinition definition, TilemapRepository tilemaps, GridAStarPathfinder pathfinder, AmberBackend.Spatial.SpatialGrid spatialGrid)
         {
             ZoneId = definition.ZoneId;
             Name = definition.Name;
@@ -70,7 +70,7 @@ namespace AmberBackend.Zones
             );
             Console.WriteLine($"[Zone:{ZoneId}] Bounds from definition: ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY}), obstacles={definition.ObstacleTiles.Count}");
 
-            MovementService = new MovementService(walkability);
+            MovementService = new MovementService(walkability, spatialGrid);
             NPCService = new NPCService(tilemaps, pathfinder);
             CombatService = new CombatService(tilemaps, MovementService);
 

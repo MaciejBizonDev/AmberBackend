@@ -27,14 +27,6 @@ public class Program
         var tilemaps = new TilemapRepository("Resources/Tilemaps");
         var pathfinder = new GridAStarPathfinder();
         var spatialGrid = new AmberBackend.Spatial.SpatialGrid();
-        // PHASE 1 TEST
-        var testGrid = new AmberBackend.Spatial.SpatialGrid();
-        testGrid.UpdateEntity("test_a", new TilePosition(5, 5));
-        testGrid.UpdateEntity("test_b", new TilePosition(7, 5));
-        testGrid.UpdateEntity("test_c", new TilePosition(100, 100));
-        var nearby = testGrid.QueryNearby(new TilePosition(5, 5), 30);
-        Console.WriteLine($"[SpatialTest] Near (5,5) r30: {string.Join(", ", nearby)}");
-        Console.WriteLine($"[SpatialTest] {testGrid.EntityCount} entities, {testGrid.CellCount} cells");
 
         var database = new PlayerDatabase(dbHost, dbPort, dbName, dbUser, dbPassword);
         var playerService = new PlayerService(database);
@@ -47,7 +39,7 @@ public class Program
         var enemyRepository = new EnemyRepository(connectionString);
         var zoneRepository = new ZoneRepository(connectionString);
         var abilityRepository = new AbilityRepository(connectionString);
-        var zoneManager = new ZoneManager(tilemaps, pathfinder, enemyRepository, zoneRepository);
+        var zoneManager = new ZoneManager(tilemaps, pathfinder, enemyRepository, zoneRepository, spatialGrid);
         var zoneTransitionService = new ZoneTransitionService(zoneManager, sessionManager, playerService);
 
         // Pass inventoryService to message handler
@@ -70,12 +62,11 @@ public class Program
 
         zoneManager.SetWebSocketServer(wsServer);
 
-        // Create both zones
+        // Create zones from DB
         var zoneDefinitions = zoneRepository.LoadAllZones();
         foreach (var zoneDef in zoneDefinitions)
         {
             zoneManager.CreateZone(zoneDef);  // NPCs + portals loaded inside CreateZone
-                                              // After the zone creation loop, temporary Phase A verification:
         }
 
         database.CleanupOldPlayers(daysInactive: 30);

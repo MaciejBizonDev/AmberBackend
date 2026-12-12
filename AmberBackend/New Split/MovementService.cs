@@ -1,4 +1,5 @@
 ﻿using AmberBackend.Movement;
+using AmberBackend.Spatial;
 using AmberBackend.Zones;
 using Newtonsoft.Json;
 using System;
@@ -17,9 +18,11 @@ public class MovementService
     public event Action<string, TilePosition, string> OnPositionCorrected;
     public event Action<string> OnEntityRemoved;
     private readonly Dictionary<string, Direction> _entityFacing = new();
-    public MovementService(AmberBackend.Zones.ZoneWalkability walkability)
+    private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
+    public MovementService(AmberBackend.Zones.ZoneWalkability walkability, AmberBackend.Spatial.SpatialGrid spatialGrid)
     {
         _walkability = walkability;
+        _spatialGrid = spatialGrid;
     }
 
     public void SetBroadcaster(WebSocketServer webSocketServer, string zoneId)
@@ -38,6 +41,7 @@ public class MovementService
             Status = "idle"
         };
         _entityFacing[entityId] = Direction.Down;
+        _spatialGrid.UpdateEntity(entityId, position);
         Console.WriteLine($"[MovementService] Registered {entityId} at ({position.X}, {position.Y})");
     }
 
@@ -46,6 +50,7 @@ public class MovementService
         if (_entities.Remove(entityId))
         {
             _entityFacing.Remove(entityId);
+            _spatialGrid.RemoveEntity(entityId);
             Console.WriteLine($"[MovementService] Removed entity {entityId}");
             OnEntityRemoved?.Invoke(entityId);
         }
@@ -82,6 +87,7 @@ public class MovementService
 
         var fromPosition = state.Position;
         state.Position = newPosition;
+        _spatialGrid.UpdateEntity(entityId, newPosition);
 
         // NEW: Broadcast to other players in zone
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
@@ -103,6 +109,7 @@ public class MovementService
 
     public void BroadcastNpcMovement(string npcId, TilePosition from, TilePosition to, float duration)
     {
+        _spatialGrid.UpdateEntity(npcId, to);
         OnEntityMove?.Invoke(npcId, from, to, duration);
 
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
