@@ -1,54 +1,106 @@
 ﻿using AmberBackend.Movement;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AmberBackend.Zones
 {
     /// <summary>
-    /// Holds one zone's walkability data: bounds + obstacle tiles.
-    /// Walkable = any tile within bounds that is NOT an obstacle.
-    /// If bounds are unset (all zero) and no obstacles, everything is walkable (fallback for unpainted zones).
+    /// One rectangular painted region (bounds + its obstacle tiles).
+    /// A region with all-zero (or inverted) bounds counts as "not painted yet".
     /// </summary>
-    public class ZoneWalkability
+    public class WalkRegion
     {
         public int MinX { get; }
         public int MinY { get; }
         public int MaxX { get; }
         public int MaxY { get; }
+        public List<(int x, int y)> Obstacles { get; }
 
-        private readonly HashSet<(int x, int y)> _obstacles;
-        private readonly bool _hasBounds;
-
-        public ZoneWalkability(int minX, int minY, int maxX, int maxY, IEnumerable<(int x, int y)> obstacles)
+        public WalkRegion(int minX, int minY, int maxX, int maxY, IEnumerable<(int x, int y)> obstacles)
         {
             MinX = minX;
             MinY = minY;
             MaxX = maxX;
             MaxY = maxY;
-            _obstacles = new HashSet<(int, int)>(obstacles ?? new List<(int, int)>());
-
-            // Bounds are "set" if they describe a real area (not all zeros / inverted)
-            _hasBounds = !(minX == 0 && minY == 0 && maxX == 0 && maxY == 0) && maxX >= minX && maxY >= minY;
+            Obstacles = obstacles?.ToList() ?? new List<(int x, int y)>();
         }
+
+        public bool HasBounds =>
+            !(MinX == 0 && MinY == 0 && MaxX == 0 && MaxY == 0) && MaxX >= MinX && MaxY >= MinY;
+
+        public bool Contains(int x, int y) =>
+            x >= MinX && x <= MaxX && y >= MinY && y <= MaxY;
+    }
+
+    /// <summary>
+    /// Walkability for a zone made of one or more painted regions.
+    /// Walkable = inside ANY region's bounds AND not an obstacle.
+    ///
+    /// - Instances (town_1, caves) use a single region.
+    /// - The overworld is the union of every world region (test_zone, west_zone, ...),
+    ///   so walking between regions is just a normal step - no borders.
+    /// - If no region has bounds yet, everything is walkable (fallback for unpainted zones).
+    /// </summary>
+    public class ZoneWalkability
+    {
+        // Bounding box of all painted regions (0s if none)
+        public int MinX { get; }
+        public int MinY { get; }
+        public int MaxX { get; }
+        public int MaxY { get; }
+
+        private readonly List<WalkRegion> _regions = new List<WalkRegion>();
+        private readonly HashSet<(int x, int y)> _obstacles = new HashSet<(int x, int y)>();
+
+        /// <summary>Single-region constructor (instances, legacy callers).</summary>
+        public ZoneWalkability(int minX, int minY, int maxX, int maxY, IEnumerable<(int x, int y)> obstacles)
+            : this(new[] { new WalkRegion(minX, minY, maxX, maxY, obstacles) })
+        {
+        }
+
+        /// <summary>Multi-region constructor (the overworld).</summary>
+        public ZoneWalkability(IEnumerable<WalkRegion> regions)
+        {
+            foreach (var region in regions ?? Enumerable.Empty<WalkRegion>())
+            {
+                foreach (var o in region.Obstacles)
+                    _obstacles.Add(o);
+
+                if (region.HasBounds)
+                    _regions.Add(region);
+            }
+
+            if (_regions.Count > 0)
+            {
+                MinX = _regions.Min(r => r.MinX);
+                MinY = _regions.Min(r => r.MinY);
+                MaxX = _regions.Max(r => r.MaxX);
+                MaxY = _regions.Max(r => r.MaxY);
+            }
+        }
+
+        public bool HasBounds => _regions.Count > 0;
 
         public bool IsWalkable(TilePosition pos)
         {
-            // Obstacle = never walkable
             if (_obstacles.Contains((pos.X, pos.Y)))
                 return false;
 
-            // If we have real bounds, the tile must be inside them
-            if (_hasBounds)
+            // Nothing painted yet -> everything walkable
+            if (_regions.Count == 0)
+                return true;
+
+            foreach (var region in _regions)
             {
-                if (pos.X < MinX || pos.X > MaxX || pos.Y < MinY || pos.Y > MaxY)
-                    return false;
+                if (region.Contains(pos.X, pos.Y))
+                    return true;
             }
 
-            // Inside bounds (or no bounds set) and not an obstacle -> walkable
-            return true;
+            return false;
         }
 
         /// <summary>
-        /// Build the walkable-tile list to send to clients (bounds minus obstacles).
+        /// Walkable tiles to send to the client (all regions, minus obstacles).
         /// </summary>
         public WalkabilityData GetWalkabilityData()
         {
@@ -61,26 +113,28 @@ namespace AmberBackend.Zones
                 WalkableTiles = new List<WalkableTile>()
             };
 
-            if (!_hasBounds)
+            if (_regions.Count == 0)
             {
-                // No bounds painted yet - nothing explicit to send.
-                // Client falls back to "everything walkable" in this case.
                 System.Console.WriteLine("[ZoneWalkability] No bounds set - sending empty walkable list (client treats all as walkable)");
                 return data;
             }
 
-            for (int x = MinX; x <= MaxX; x++)
+            // HashSet guards against regions that overlap
+            var added = new HashSet<(int x, int y)>();
+            foreach (var region in _regions)
             {
-                for (int y = MinY; y <= MaxY; y++)
+                for (int x = region.MinX; x <= region.MaxX; x++)
                 {
-                    if (!_obstacles.Contains((x, y)))
+                    for (int y = region.MinY; y <= region.MaxY; y++)
                     {
+                        if (_obstacles.Contains((x, y))) continue;
+                        if (!added.Add((x, y))) continue;
                         data.WalkableTiles.Add(new WalkableTile { X = x, Y = y });
                     }
                 }
             }
 
-            System.Console.WriteLine($"[ZoneWalkability] Computed {data.WalkableTiles.Count} walkable tiles (bounds {MinX},{MinY} to {MaxX},{MaxY}, {_obstacles.Count} obstacles)");
+            System.Console.WriteLine($"[ZoneWalkability] Computed {data.WalkableTiles.Count} walkable tiles from {_regions.Count} region(s), {_obstacles.Count} obstacles");
             return data;
         }
     }

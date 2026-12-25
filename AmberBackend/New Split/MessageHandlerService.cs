@@ -140,7 +140,7 @@ public class MessageHandlerService
                 zoneId = "test_zone";
                 zone = _zoneManager.GetZone(zoneId);
             }
-
+            zoneId = zone.ZoneId;
             var spawnPos = new TilePosition(playerData.LastX, playerData.LastY);
             zone.AddPlayer(playerId, spawnPos);
             _sessionManager.SetPlayerZone(playerId, zoneId);

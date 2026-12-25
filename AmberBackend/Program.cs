@@ -65,9 +65,14 @@ public class Program
 
         // Create zones from DB
         var zoneDefinitions = zoneRepository.LoadAllZones();
-        foreach (var zoneDef in zoneDefinitions)
+
+        var worldRegions = zoneDefinitions.Where(d => d.ZoneType == "world").ToList();
+        var instances = zoneDefinitions.Where(d => d.ZoneType != "world").ToList();
+
+        zoneManager.CreateOverworld(worldRegions);
+        foreach (var instanceDef in instances)
         {
-            zoneManager.CreateZone(zoneDef);  // NPCs + portals loaded inside CreateZone
+            zoneManager.CreateZone(instanceDef);
         }
 
         database.CleanupOldPlayers(daysInactive: 30);

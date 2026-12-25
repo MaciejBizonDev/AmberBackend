@@ -20,6 +20,7 @@ namespace AmberBackend.Zones
         public int MaxX { get; set; }
         public int MaxY { get; set; }
         public List<(int x, int y)> ObstacleTiles { get; set; } = new List<(int x, int y)>();
+        public List<ZoneDefinition> Regions { get; set; } = new List<ZoneDefinition>();
 
         public static ZoneDefinition TestZone => new ZoneDefinition
         {

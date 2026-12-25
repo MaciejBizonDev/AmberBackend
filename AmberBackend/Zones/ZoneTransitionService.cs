@@ -35,6 +35,7 @@ namespace AmberBackend.Zones
                 return;
             }
 
+            // GetZone resolves world region ids (test_zone, west_zone) to the overworld
             var sourceZone = _zoneManager.GetZone(portal.SourceZoneId);
             var destZone = _zoneManager.GetZone(portal.DestinationZoneId);
 
@@ -44,10 +45,14 @@ namespace AmberBackend.Zones
                 return;
             }
 
-            Console.WriteLine($"[ZoneTransition] Transitioning {playerId}: {portal.SourceZoneId} -> {portal.DestinationZoneId}");
+            // Always use the canonical ids from here on, so sessions and broadcasts agree
+            var sourceZoneId = sourceZone.ZoneId;
+            var destZoneId = destZone.ZoneId;
+
+            Console.WriteLine($"[ZoneTransition] Transitioning {playerId}: {sourceZoneId} -> {destZoneId}");
 
             // Save to database with new zone
-            _playerService.UpdatePlayerPosition(playerId, portal.DestinationPosition, portal.DestinationZoneId);
+            _playerService.UpdatePlayerPosition(playerId, portal.DestinationPosition, destZoneId);
 
             // Remove from source zone
             sourceZone.RemovePlayer(playerId);
@@ -56,17 +61,17 @@ namespace AmberBackend.Zones
             if (session.WebSocket.State == WebSocketState.Open)
             {
                 var removeMsg = new { type = "entity_removed", playerId = playerId };
-                BroadcastToZoneExcept(portal.SourceZoneId, playerId, removeMsg);
+                BroadcastToZoneExcept(sourceZoneId, playerId, removeMsg);
             }
 
             // Add to destination zone
             destZone.AddPlayer(playerId, portal.DestinationPosition);
-            _sessionManager.SetPlayerZone(playerId, portal.DestinationZoneId);
+            _sessionManager.SetPlayerZone(playerId, destZoneId);
 
             // Send zone change message to client
-            SendZoneChangeMessage(session.WebSocket, portal.DestinationZoneId, portal.DestinationPosition);
+            SendZoneChangeMessage(session.WebSocket, destZoneId, portal.DestinationPosition);
 
-            Console.WriteLine($"[ZoneTransition] {playerId} entered {portal.DestinationZoneId} at ({portal.DestinationPosition.X}, {portal.DestinationPosition.Y})");
+            Console.WriteLine($"[ZoneTransition] {playerId} entered {destZoneId} at ({portal.DestinationPosition.X}, {portal.DestinationPosition.Y})");
         }
 
         private void SendZoneChangeMessage(WebSocket ws, string newZoneId, TilePosition spawnPos)

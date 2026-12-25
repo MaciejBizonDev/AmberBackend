@@ -2,15 +2,25 @@
 using AmberBackend.Movement;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AmberBackend.Zones
 {
     /// <summary>
     /// Manages all active zones.
-    /// Creates, destroys, and routes to zones.
+    ///
+    /// The OVERWORLD is a single Zone built from every world region (test_zone, west_zone, ...).
+    /// Regions are authoring units (painted + exported separately) but share one set of
+    /// services at runtime, so there are no borders between them.
+    ///
+    /// INSTANCES (town_1, caves, interiors) are separate Zones with their own isolated grid,
+    /// reached through portals.
     /// </summary>
     public class ZoneManager
     {
+        public const string OVERWORLD_ID = "overworld";
+        public const int ZONE_SIZE = 100;
+
         private readonly Dictionary<string, Zone> _zones = new Dictionary<string, Zone>();
         private readonly TilemapRepository _tilemaps;
         private readonly GridAStarPathfinder _pathfinder;
@@ -18,12 +28,16 @@ namespace AmberBackend.Zones
         private readonly Dictionary<string, EnemyTemplate> _enemyTemplates;
         private WebSocketServer _webSocketServer;
         private readonly ZoneRepository _zoneRepository;
-        public const int ZONE_SIZE = 100;
         private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
+
+        // Region id (e.g. "test_zone") -> canonical zone id ("overworld")
+        private readonly Dictionary<string, string> _regionToZone = new Dictionary<string, string>();
+
+        // World grid layout of regions (kept for authoring tools / terrain streaming later)
         public enum GridDirection { North, South, East, West }
+        public enum GridDirection8 { N, NE, E, SE, S, SW, W, NW }
         private readonly Dictionary<(int x, int y), string> _worldGrid = new();
         private readonly Dictionary<string, (int x, int y)> _zoneGridPositions = new();
-
 
         public ZoneManager(TilemapRepository tilemaps, GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid)
         {
@@ -41,6 +55,88 @@ namespace AmberBackend.Zones
             _webSocketServer = webSocketServer;
         }
 
+        // ============================================================
+        // OVERWORLD
+        // ============================================================
+
+        /// <summary>
+        /// Build the single overworld Zone from all world regions.
+        /// Merges their walkability, enemies, NPCs and portals into one set of services.
+        /// </summary>
+        public Zone CreateOverworld(List<ZoneDefinition> regions)
+        {
+            if (regions == null || regions.Count == 0)
+            {
+                Console.WriteLine("[ZoneManager] No world regions found - overworld not created");
+                return null;
+            }
+            if (_webSocketServer == null)
+            {
+                throw new InvalidOperationException("WebSocketServer must be set before creating zones");
+            }
+
+            var definition = new ZoneDefinition
+            {
+                ZoneId = OVERWORLD_ID,
+                Name = "Overworld",
+                TilemapPath = regions[0].TilemapPath,
+                ZoneType = "world",
+                Regions = regions,
+                // Bounding box of all regions (walkability itself uses the exact regions)
+                MinX = regions.Min(r => r.MinX),
+                MinY = regions.Min(r => r.MinY),
+                MaxX = regions.Max(r => r.MaxX),
+                MaxY = regions.Max(r => r.MaxY)
+            };
+
+            var zone = new Zone(definition, _tilemaps, _pathfinder, _spatialGrid);
+            zone.SetBroadcaster(_webSocketServer);
+
+            // Merge every region's content into the one overworld zone
+            var allEnemies = regions
+                .SelectMany(r => _enemyRepository.LoadSpawnsForZone(r.ZoneId, _enemyTemplates))
+                .ToList();
+            var allNpcs = regions
+                .SelectMany(r => _zoneRepository.LoadNpcsForZone(r.ZoneId))
+                .ToList();
+
+            zone.LoadEnemySpawns(allEnemies);
+            zone.LoadNpcSpawns(allNpcs);
+
+            foreach (var region in regions)
+            {
+                foreach (var portal in _zoneRepository.LoadPortalsForZone(region.ZoneId))
+                {
+                    zone.AddPortal(portal);
+                }
+
+                // Old ids keep working: GetZone("test_zone") -> overworld
+                _regionToZone[region.ZoneId] = OVERWORLD_ID;
+
+                if (region.WorldGridX.HasValue && region.WorldGridY.HasValue)
+                {
+                    var pos = (region.WorldGridX.Value, region.WorldGridY.Value);
+                    _worldGrid[pos] = region.ZoneId;
+                    _zoneGridPositions[region.ZoneId] = pos;
+                }
+            }
+
+            _zones[OVERWORLD_ID] = zone;
+            zone.Start();
+
+            Console.WriteLine($"[ZoneManager] Created overworld from {regions.Count} region(s): {string.Join(", ", regions.Select(r => r.ZoneId))} | bounds ({definition.MinX},{definition.MinY})-({definition.MaxX},{definition.MaxY}) | {allEnemies.Count} enemies, {allNpcs.Count} NPCs");
+            return zone;
+        }
+
+        // ============================================================
+        // INSTANCES
+        // ============================================================
+
+        /// <summary>
+        /// Create an instance zone (town_1, caves, interiors).
+        /// Each instance gets its own isolated spatial grid, so its entities never
+        /// appear in overworld proximity queries.
+        /// </summary>
         public Zone CreateZone(ZoneDefinition definition)
         {
             if (_zones.ContainsKey(definition.ZoneId))
@@ -53,51 +149,61 @@ namespace AmberBackend.Zones
                 throw new InvalidOperationException("WebSocketServer must be set before creating zones");
             }
 
-            // World zones share the overworld spatial grid.
-            // Instances (caves, interiors, town_1) get their own isolated grid,
-            // so their entities never appear in overworld proximity queries.
-            bool isWorldZone = definition.ZoneType == "world";
-            var gridForZone = isWorldZone
-                ? _spatialGrid
-                : new AmberBackend.Spatial.SpatialGrid();
-
-            var zone = new Zone(definition, _tilemaps, _pathfinder, gridForZone);
+            var zone = new Zone(definition, _tilemaps, _pathfinder, new AmberBackend.Spatial.SpatialGrid());
             zone.SetBroadcaster(_webSocketServer);
 
-            // Load enemy spawns from DB for this zone
             var enemySpawns = _enemyRepository.LoadSpawnsForZone(definition.ZoneId, _enemyTemplates);
             zone.LoadEnemySpawns(enemySpawns);
 
             var npcs = _zoneRepository.LoadNpcsForZone(definition.ZoneId);
             zone.LoadNpcSpawns(npcs);
 
-            var portals = _zoneRepository.LoadPortalsForZone(definition.ZoneId);
-            foreach (var portal in portals)
+            foreach (var portal in _zoneRepository.LoadPortalsForZone(definition.ZoneId))
             {
                 zone.AddPortal(portal);
             }
 
             _zones[definition.ZoneId] = zone;
             zone.Start();
-            Console.WriteLine($"[ZoneManager] Created zone: {definition.ZoneId} ({(isWorldZone ? "overworld grid" : "isolated instance grid")})");
-
-            if (isWorldZone && definition.WorldGridX.HasValue && definition.WorldGridY.HasValue)
-            {
-                var pos = (definition.WorldGridX.Value, definition.WorldGridY.Value);
-                _worldGrid[pos] = definition.ZoneId;
-                _zoneGridPositions[definition.ZoneId] = pos;
-                Console.WriteLine($"[ZoneManager] Registered {definition.ZoneId} at world grid ({pos.Item1},{pos.Item2})");
-            }
+            Console.WriteLine($"[ZoneManager] Created instance zone: {definition.ZoneId} (isolated grid)");
             return zone;
         }
 
+        // ============================================================
+        // LOOKUP
+        // ============================================================
+
         /// <summary>
-        /// Get the zone adjacent to the given zone in a direction (null if none / not a world zone).
+        /// Get a zone by id. World region ids (test_zone, west_zone) resolve to the overworld.
         /// </summary>
+        public Zone GetZone(string zoneId)
+        {
+            if (string.IsNullOrEmpty(zoneId))
+                return null;
+
+            if (_zones.TryGetValue(zoneId, out var zone))
+                return zone;
+
+            if (_regionToZone.TryGetValue(zoneId, out var canonicalId) &&
+                _zones.TryGetValue(canonicalId, out zone))
+                return zone;
+
+            return null;
+        }
+
+        public IEnumerable<Zone> GetAllZones()
+        {
+            return _zones.Values;
+        }
+
+        // ============================================================
+        // WORLD GRID (region layout - kept for tools / terrain streaming)
+        // ============================================================
+
         public string GetNeighbor(string zoneId, GridDirection direction)
         {
             if (!_zoneGridPositions.TryGetValue(zoneId, out var pos))
-                return null; // not a world zone or unknown
+                return null;
 
             var neighborPos = direction switch
             {
@@ -111,27 +217,21 @@ namespace AmberBackend.Zones
             return _worldGrid.TryGetValue(neighborPos, out var neighborId) ? neighborId : null;
         }
 
-        /// <summary>
-        /// Get a world zone's grid position (null if not a world zone).
-        /// </summary>
         public (int x, int y)? GetGridPosition(string zoneId)
         {
             return _zoneGridPositions.TryGetValue(zoneId, out var pos) ? pos : null;
         }
 
         /// <summary>
-        /// Given a position outside the current zone, find which adjacent world zone contains it.
-        /// Returns (zoneId, position) or null if no adjacent zone contains it.
-        /// Uses continuous coordinates - the position carries over directly.
+        /// Legacy edge-crossing between world zones. The overworld has no internal borders now,
+        /// so this returns null for it (only regions are on the grid, and players are never in a region).
         /// </summary>
         public string FindAdjacentZoneContaining(string currentZoneId, TilePosition pos)
         {
-            // Only world zones participate in edge-crossing
             if (!_zoneGridPositions.ContainsKey(currentZoneId))
                 return null;
 
-            // Check all 4 cardinal neighbors
-            foreach (GridDirection dir in System.Enum.GetValues(typeof(GridDirection)))
+            foreach (GridDirection dir in Enum.GetValues(typeof(GridDirection)))
             {
                 var neighborId = GetNeighbor(currentZoneId, dir);
                 if (neighborId == null) continue;
@@ -139,7 +239,6 @@ namespace AmberBackend.Zones
                 var neighbor = GetZone(neighborId);
                 if (neighbor == null) continue;
 
-                // Does the neighbor's bounds contain this position? (continuous coords)
                 if (pos.X >= neighbor.MinX && pos.X <= neighbor.MaxX &&
                     pos.Y >= neighbor.MinY && pos.Y <= neighbor.MaxY)
                 {
@@ -150,11 +249,6 @@ namespace AmberBackend.Zones
             return null;
         }
 
-        public enum GridDirection8 { N, NE, E, SE, S, SW, W, NW }
-
-        /// <summary>
-        /// Get all 8 surrounding world zones (null entries where no zone exists).
-        /// </summary>
         public Dictionary<GridDirection8, string> GetAllNeighbors(string zoneId)
         {
             var result = new Dictionary<GridDirection8, string>();
@@ -186,8 +280,9 @@ namespace AmberBackend.Zones
         }
 
         /// <summary>
-        /// Build the neighbor-zones payload for a player entering a zone.
-        /// Each neighbor includes its bounds + walkable tiles.
+        /// Neighbor data for the legacy edge-crossing client flow.
+        /// The overworld already sends walkability for ALL regions at login,
+        /// so for the overworld this returns an empty list.
         /// </summary>
         public List<object> BuildNeighborData(string zoneId)
         {
@@ -196,15 +291,14 @@ namespace AmberBackend.Zones
 
             foreach (var kvp in neighbors)
             {
-                var neighborId = kvp.Value;
-                var neighborZone = GetZone(neighborId);
+                var neighborZone = GetZone(kvp.Value);
                 if (neighborZone == null) continue;
 
                 var walkData = neighborZone.MovementService.GetWalkabilityData();
 
                 payload.Add(new
                 {
-                    zoneId = neighborId,
+                    zoneId = kvp.Value,
                     direction = kvp.Key.ToString(),
                     minX = walkData.MinX,
                     minY = walkData.MinY,
@@ -217,15 +311,9 @@ namespace AmberBackend.Zones
             return payload;
         }
 
-        public Zone GetZone(string zoneId)
-        {
-            return _zones.TryGetValue(zoneId, out var zone) ? zone : null;
-        }
-
-        public IEnumerable<Zone> GetAllZones()
-        {
-            return _zones.Values;
-        }
+        // ============================================================
+        // LIFECYCLE
+        // ============================================================
 
         public void DestroyZone(string zoneId)
         {

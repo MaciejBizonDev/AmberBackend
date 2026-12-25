@@ -63,11 +63,25 @@ namespace AmberBackend.Zones
             _tilemaps = tilemaps;
             _pathfinder = pathfinder;
 
-            var walkability = new ZoneWalkability(
-                definition.MinX, definition.MinY,
-                definition.MaxX, definition.MaxY,
-                definition.ObstacleTiles
-            );
+            ZoneWalkability walkability;
+            if (definition.Regions != null && definition.Regions.Count > 0)
+            {
+                // Overworld: union of all painted regions
+                walkability = new ZoneWalkability(
+                    definition.Regions.Select(r => new WalkRegion(r.MinX, r.MinY, r.MaxX, r.MaxY, r.ObstacleTiles))
+                );
+                Console.WriteLine($"[Zone:{ZoneId}] Built from {definition.Regions.Count} region(s), bounding box ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY})");
+            }
+            else
+            {
+                // Instance: single region
+                walkability = new ZoneWalkability(
+                    definition.MinX, definition.MinY,
+                    definition.MaxX, definition.MaxY,
+                    definition.ObstacleTiles
+                );
+                Console.WriteLine($"[Zone:{ZoneId}] Bounds from definition: ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY}), obstacles={definition.ObstacleTiles.Count}");
+            }
             Console.WriteLine($"[Zone:{ZoneId}] Bounds from definition: ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY}), obstacles={definition.ObstacleTiles.Count}");
 
             MovementService = new MovementService(walkability, spatialGrid);
