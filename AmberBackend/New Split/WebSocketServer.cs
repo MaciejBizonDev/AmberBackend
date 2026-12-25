@@ -1,4 +1,8 @@
-﻿using System;
+﻿using AmberBackend.Combat;
+using AmberBackend.Spatial;
+using AmberBackend.Zones;
+using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -6,9 +10,6 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
-using AmberBackend.Combat;
-using AmberBackend.Zones;
 
 public class WebSocketServer
 {
@@ -16,18 +17,21 @@ public class WebSocketServer
     private readonly PlayerService _playerService;
     private readonly ZoneManager _zoneManager;
     private readonly PlayerSessionManager _sessionManager;
+    private readonly SpatialGrid _spatialGrid;
     private string url = "http://+:8080/ws/";
 
     public WebSocketServer(
         MessageHandlerService messageHandler,
         PlayerService playerService,
         ZoneManager zoneManager,
-        PlayerSessionManager sessionManager)
+        PlayerSessionManager sessionManager,
+        SpatialGrid spatialGrid)
     {
         _messageHandler = messageHandler;
         _playerService = playerService;
         _zoneManager = zoneManager;
         _sessionManager = sessionManager;
+        _spatialGrid = spatialGrid;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -164,6 +168,37 @@ public class WebSocketServer
 
         var sockets = _sessionManager.GetZoneWebSockets(zoneId);
         var tasks = sockets.Select(ws => SafeSendAsync(ws, buffer));
+
+        await Task.WhenAll(tasks);
+    }
+
+    /// <summary>
+    /// Broadcast to all PLAYERS within `radius` tiles of a position (AoI broadcasting).
+    /// Uses the spatial grid to find nearby entities, then filters to players with open sockets.
+    /// </summary>
+    public async void BroadcastToNearby(AmberBackend.Spatial.SpatialGrid grid, AmberBackend.Movement.TilePosition center, int radius, object message)
+    {
+        var json = JsonConvert.SerializeObject(message);
+        var buffer = Encoding.UTF8.GetBytes(json);
+
+        var tasks = grid.QueryNearby(center, radius)
+            .Select(id => _sessionManager.GetSession(id))
+            .Where(s => s != null && s.WebSocket.State == WebSocketState.Open)
+            .Select(s => SafeSendAsync(s.WebSocket, buffer));
+
+        await Task.WhenAll(tasks);
+    }
+
+    public async void BroadcastToNearbyExcept(AmberBackend.Spatial.SpatialGrid grid, AmberBackend.Movement.TilePosition center, int radius, string excludeId, object message)
+    {
+        var json = JsonConvert.SerializeObject(message);
+        var buffer = Encoding.UTF8.GetBytes(json);
+
+        var tasks = grid.QueryNearby(center, radius)
+            .Where(id => id != excludeId)
+            .Select(id => _sessionManager.GetSession(id))
+            .Where(s => s != null && s.WebSocket.State == WebSocketState.Open)
+            .Select(s => SafeSendAsync(s.WebSocket, buffer));
 
         await Task.WhenAll(tasks);
     }

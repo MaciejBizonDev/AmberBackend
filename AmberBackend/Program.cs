@@ -57,7 +57,8 @@ public class Program
             messageHandler,
             playerService,
             zoneManager,
-            sessionManager
+            sessionManager,
+            spatialGrid
         );
 
         zoneManager.SetWebSocketServer(wsServer);

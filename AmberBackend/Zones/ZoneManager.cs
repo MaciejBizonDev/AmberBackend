@@ -53,7 +53,15 @@ namespace AmberBackend.Zones
                 throw new InvalidOperationException("WebSocketServer must be set before creating zones");
             }
 
-            var zone = new Zone(definition, _tilemaps, _pathfinder, _spatialGrid);
+            // World zones share the overworld spatial grid.
+            // Instances (caves, interiors, town_1) get their own isolated grid,
+            // so their entities never appear in overworld proximity queries.
+            bool isWorldZone = definition.ZoneType == "world";
+            var gridForZone = isWorldZone
+                ? _spatialGrid
+                : new AmberBackend.Spatial.SpatialGrid();
+
+            var zone = new Zone(definition, _tilemaps, _pathfinder, gridForZone);
             zone.SetBroadcaster(_webSocketServer);
 
             // Load enemy spawns from DB for this zone
@@ -71,8 +79,9 @@ namespace AmberBackend.Zones
 
             _zones[definition.ZoneId] = zone;
             zone.Start();
-            Console.WriteLine($"[ZoneManager] Created zone: {definition.ZoneId}");
-            if (definition.ZoneType == "world" && definition.WorldGridX.HasValue && definition.WorldGridY.HasValue)
+            Console.WriteLine($"[ZoneManager] Created zone: {definition.ZoneId} ({(isWorldZone ? "overworld grid" : "isolated instance grid")})");
+
+            if (isWorldZone && definition.WorldGridX.HasValue && definition.WorldGridY.HasValue)
             {
                 var pos = (definition.WorldGridX.Value, definition.WorldGridY.Value);
                 _worldGrid[pos] = definition.ZoneId;

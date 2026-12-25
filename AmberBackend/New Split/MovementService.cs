@@ -19,6 +19,7 @@ public class MovementService
     public event Action<string> OnEntityRemoved;
     private readonly Dictionary<string, Direction> _entityFacing = new();
     private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
+    private const int AOI_RADIUS = 30;
     public MovementService(AmberBackend.Zones.ZoneWalkability walkability, AmberBackend.Spatial.SpatialGrid spatialGrid)
     {
         _walkability = walkability;
@@ -89,12 +90,12 @@ public class MovementService
         state.Position = newPosition;
         _spatialGrid.UpdateEntity(entityId, newPosition);
 
-        // NEW: Broadcast to other players in zone
+        // Broadcast to players near the new position (AoI), not the whole zone
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
         {
             float duration = 1f / state.Speed; // Match client move duration
 
-            _webSocketServer.BroadcastToZoneExcept(_zoneId, entityId, new
+            _webSocketServer.BroadcastToNearbyExcept(_spatialGrid, newPosition, AOI_RADIUS, entityId, new
             {
                 type = "move_command",
                 playerId = entityId,
@@ -114,7 +115,7 @@ public class MovementService
 
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
         {
-            _webSocketServer.BroadcastToZone(_zoneId, new
+            _webSocketServer.BroadcastToNearby(_spatialGrid, to, AOI_RADIUS, new
             {
                 type = "move_command",
                 playerId = npcId,
@@ -163,7 +164,10 @@ public class MovementService
     {
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
         {
-            _webSocketServer.BroadcastToZoneExcept(_zoneId, entityId, new
+            var pos = GetEntityPosition(entityId);
+            if (pos == null) return;
+
+            _webSocketServer.BroadcastToNearbyExcept(_spatialGrid, pos, AOI_RADIUS, entityId, new
             {
                 type = "entity_turned",
                 playerId = entityId,
