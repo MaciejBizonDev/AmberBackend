@@ -13,8 +13,11 @@ using System.Threading.Tasks;
 namespace AmberBackend.Zones
 {
     /// <summary>
-    /// A single game zone with its own services and entities.
-    /// Isolated from other zones.
+    /// A game zone with its own services and entities.
+    /// The overworld is one Zone built from all world regions; each instance is its own Zone.
+    ///
+    /// Interest management: each player only knows about entities within their area of interest.
+    /// Entities entering range get an entity_spawned, entities leaving range get an entity_removed.
     /// </summary>
     public class Zone
     {
@@ -40,6 +43,12 @@ namespace AmberBackend.Zones
         private readonly List<ZonePortal> _portals = new List<ZonePortal>();
         private readonly HashSet<string> _aiEnabledNpcs = new HashSet<string>();
 
+        // Interest management: playerId -> entity ids that player currently knows about
+        private readonly Dictionary<string, HashSet<string>> _known = new Dictionary<string, HashSet<string>>();
+        private readonly object _interestLock = new object();
+        private int _interestCounter = 0;
+        private const int INTEREST_EVERY_N_TICKS = 3; // 3 x 100ms = every 300ms
+
         private CancellationTokenSource _cts;
         private Task _npcUpdateTask;
         private Task _respawnTask;
@@ -58,7 +67,6 @@ namespace AmberBackend.Zones
             MinY = definition.MinY;
             MaxX = definition.MaxX;
             MaxY = definition.MaxY;
-            Name = definition.Name;
 
             _tilemaps = tilemaps;
             _pathfinder = pathfinder;
@@ -82,7 +90,6 @@ namespace AmberBackend.Zones
                 );
                 Console.WriteLine($"[Zone:{ZoneId}] Bounds from definition: ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY}), obstacles={definition.ObstacleTiles.Count}");
             }
-            Console.WriteLine($"[Zone:{ZoneId}] Bounds from definition: ({definition.MinX},{definition.MinY}) to ({definition.MaxX},{definition.MaxY}), obstacles={definition.ObstacleTiles.Count}");
 
             MovementService = new MovementService(walkability, spatialGrid);
             NPCService = new NPCService(tilemaps, pathfinder);
@@ -118,18 +125,16 @@ namespace AmberBackend.Zones
             );
         }
 
-        /// <summary>
-        /// Add a portal to this zone.
-        /// </summary>
+        // ============================================================
+        // PORTALS
+        // ============================================================
+
         public void AddPortal(ZonePortal portal)
         {
             _portals.Add(portal);
             Console.WriteLine($"[Zone:{ZoneId}] Added portal {portal.PortalId} at ({portal.TriggerPosition.X}, {portal.TriggerPosition.Y}) -> {portal.DestinationZoneId}");
         }
 
-        /// <summary>
-        /// Check if a position has a portal.
-        /// </summary>
         public ZonePortal CheckForPortal(TilePosition position)
         {
             foreach (var portal in _portals)
@@ -141,6 +146,10 @@ namespace AmberBackend.Zones
             }
             return null;
         }
+
+        // ============================================================
+        // SPAWNING
+        // ============================================================
 
         public void LoadEnemySpawns(List<EnemySpawnPoint> spawns)
         {
@@ -224,7 +233,7 @@ namespace AmberBackend.Zones
 
         private void UpdateAIPlayerDetection()
         {
-            foreach (var playerId in _playerIds)
+            foreach (var playerId in _playerIds.ToList())
             {
                 var playerPos = MovementService.GetEntityPosition(playerId);
                 if (playerPos != null)
@@ -253,6 +262,8 @@ namespace AmberBackend.Zones
             var respawnTime = spawn.Template?.RespawnTime ?? 10f;
             Console.WriteLine($"[Zone:{ZoneId}] Enemy {spawn.EnemyId} killed. Respawning in {respawnTime}s");
 
+            // Still zone-wide for now (Phase 5 moves this to proximity).
+            // Interest management sends a harmless entity_removed afterwards.
             if (_webSocketServer != null)
             {
                 _webSocketServer.BroadcastToZone(ZoneId, new
@@ -263,9 +274,10 @@ namespace AmberBackend.Zones
             }
         }
 
-        /// <summary>
-        /// Start zone update loop (NPC AI, respawns).
-        /// </summary>
+        // ============================================================
+        // UPDATE LOOP
+        // ============================================================
+
         public void Start()
         {
             SpawnAllEnemies();
@@ -283,7 +295,15 @@ namespace AmberBackend.Zones
                         CombatService.TickRegen(0.1f);
                         CheckRespawns();
 
-                        // Broadcast player stats every 1 second (10 ticks × 100ms)
+                        // Interest management every 300ms
+                        _interestCounter++;
+                        if (_interestCounter >= INTEREST_EVERY_N_TICKS)
+                        {
+                            _interestCounter = 0;
+                            UpdateInterest();
+                        }
+
+                        // Broadcast player stats every 1 second (10 ticks x 100ms)
                         _statsBroadcastCounter++;
                         if (_statsBroadcastCounter >= 10)
                         {
@@ -317,9 +337,6 @@ namespace AmberBackend.Zones
         /// <summary>
         /// Call this when walkability changes (door opens/closes, wall destroyed, etc.)
         /// </summary>
-        /// <summary>
-        /// Call this when walkability changes (door opens/closes, wall destroyed, etc.)
-        /// </summary>
         public void BroadcastWalkabilityChange(int x, int y, bool walkable)
         {
             if (_webSocketServer == null)
@@ -333,8 +350,8 @@ namespace AmberBackend.Zones
                 type = "walkability_delta",
                 changes = new[]
                 {
-            new { x = x, y = y, walkable = walkable }
-        }
+                    new { x = x, y = y, walkable = walkable }
+                }
             };
 
             _webSocketServer.BroadcastToZone(ZoneId, message);
@@ -357,25 +374,12 @@ namespace AmberBackend.Zones
                 {
                     Console.WriteLine($"[Zone:{ZoneId}] Respawning {spawn.EnemyId}");
                     SpawnEnemy(spawn);
-
-                    if (_webSocketServer != null)
-                    {
-                        _webSocketServer.BroadcastToZone(ZoneId, new
-                        {
-                            type = "entity_spawned",
-                            playerId = spawn.EnemyId,
-                            x = spawn.SpawnPosition.X,
-                            y = spawn.SpawnPosition.Y,
-                            entityType = "enemy"
-                        });
-                    }
+                    // No broadcast here: interest management sends entity_spawned
+                    // to players who are actually in range.
                 }
             }
         }
 
-        /// <summary>
-        /// Stop zone update loop.
-        /// </summary>
         public void Stop()
         {
             _cts?.Cancel();
@@ -384,58 +388,167 @@ namespace AmberBackend.Zones
             Console.WriteLine($"[Zone:{ZoneId}] Stopped");
         }
 
+        // ============================================================
+        // INTEREST MANAGEMENT
+        // ============================================================
+
         /// <summary>
-        /// Add player to this zone.
+        /// For every player, compare what they know about with what is actually nearby.
+        /// New entities within ENTER radius get entity_spawned; known entities beyond
+        /// LEAVE radius (or gone entirely) get entity_removed.
         /// </summary>
-        public void AddPlayer(string playerId, TilePosition spawnPosition)
+        private void UpdateInterest()
         {
-            if (_playerIds.Contains(playerId))
-            {
-                Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} already in zone");
-                return;
-            }
-            _playerIds.Add(playerId);
-            MovementService.RegisterEntity(playerId, spawnPosition, speed: 4f);
-            CombatService.RegisterEntity(playerId);
+            if (_webSocketServer == null) return;
 
-            // NEW: Broadcast to other players in zone
-            if (_webSocketServer != null)
+            List<string> players;
+            lock (_interestLock)
             {
-                _webSocketServer.BroadcastToZoneExcept(ZoneId, playerId, new
+                players = _playerIds.ToList();
+            }
+
+            foreach (var playerId in players)
+            {
+                var center = MovementService.GetEntityPosition(playerId);
+                if (center == null) continue;
+
+                var enterSet = MovementService.GetNearbyEntities(center, MovementService.AOI_ENTER_RADIUS);
+                var leaveSet = MovementService.GetNearbyEntities(center, MovementService.AOI_RADIUS).ToHashSet();
+
+                var toSpawn = new List<(string id, string type, TilePosition pos)>();
+                var toRemove = new List<string>();
+
+                lock (_interestLock)
                 {
-                    type = "entity_spawned",
-                    playerId = playerId,
-                    x = spawnPosition.X,
-                    y = spawnPosition.Y,
-                    entityType = "player"
-                });
-                Console.WriteLine($"[Zone:{ZoneId}] Broadcasted player spawn: {playerId}");
-            }
+                    if (!_known.TryGetValue(playerId, out var known))
+                    {
+                        known = new HashSet<string>();
+                        _known[playerId] = known;
+                    }
 
-            Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} entered. Total players: {_playerIds.Count}");
+                    foreach (var id in enterSet)
+                    {
+                        if (id == playerId || known.Contains(id)) continue;
+
+                        var type = GetEntityType(id);
+                        var pos = MovementService.GetEntityPosition(id);
+                        if (type == null || pos == null) continue;
+
+                        known.Add(id);
+                        toSpawn.Add((id, type, pos));
+                    }
+
+                    foreach (var id in known.ToList())
+                    {
+                        if (!leaveSet.Contains(id))
+                        {
+                            known.Remove(id);
+                            toRemove.Add(id);
+                        }
+                    }
+                }
+
+                // Send outside the lock
+                foreach (var s in toSpawn)
+                {
+                    _ = _webSocketServer.SendToPlayer(playerId, new
+                    {
+                        type = "entity_spawned",
+                        playerId = s.id,
+                        x = s.pos.X,
+                        y = s.pos.Y,
+                        entityType = s.type
+                    });
+                }
+
+                foreach (var id in toRemove)
+                {
+                    _ = _webSocketServer.SendToPlayer(playerId, new
+                    {
+                        type = "entity_removed",
+                        playerId = id
+                    });
+                }
+            }
         }
 
         /// <summary>
-        /// Remove player from this zone.
+        /// "player", "enemy" (alive only), "npc", or null if the id isn't a visible entity here.
         /// </summary>
-        public void RemovePlayer(string playerId)
+        private string GetEntityType(string entityId)
         {
-            if (!_playerIds.Contains(playerId))
+            if (_playerIds.Contains(entityId))
+                return "player";
+
+            foreach (var spawn in _enemySpawns.Values)
             {
-                Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} not in zone");
-                return;
+                if (spawn.EnemyId == entityId)
+                    return spawn.IsAlive ? "enemy" : null;
             }
 
-            _playerIds.Remove(playerId);
+            foreach (var npc in _npcSpawns.Values)
+            {
+                if (npc.NpcId == entityId)
+                    return "npc";
+            }
+
+            return null;
+        }
+
+        // ============================================================
+        // PLAYERS
+        // ============================================================
+
+        public void AddPlayer(string playerId, TilePosition spawnPosition)
+        {
+            lock (_interestLock)
+            {
+                if (_playerIds.Contains(playerId))
+                {
+                    Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} already in zone");
+                    return;
+                }
+                _playerIds.Add(playerId);
+                _known[playerId] = new HashSet<string>();
+            }
+
+            MovementService.RegisterEntity(playerId, spawnPosition, speed: 4f);
+            CombatService.RegisterEntity(playerId);
+
+            // No zone-wide entity_spawned anymore: other players nearby get it
+            // from interest management on the next tick.
+            Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} entered. Total players: {_playerIds.Count}");
+        }
+
+        public void RemovePlayer(string playerId)
+        {
+            lock (_interestLock)
+            {
+                if (!_playerIds.Contains(playerId))
+                {
+                    Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} not in zone");
+                    return;
+                }
+
+                _playerIds.Remove(playerId);
+                _known.Remove(playerId);
+
+                // Forget this player in everyone else's view, so a quick re-login
+                // gets a fresh entity_spawned instead of being invisible
+                foreach (var known in _known.Values)
+                {
+                    known.Remove(playerId);
+                }
+            }
+
             MovementService.RemoveEntity(playerId);
-            _npcStateManager.ClearPlayerStates(playerId); // NEW - Clean up per-player NPC states
+            _npcStateManager.ClearPlayerStates(playerId);
 
             Console.WriteLine($"[Zone:{ZoneId}] Player {playerId} left. Total players: {_playerIds.Count}");
         }
 
         /// <summary>
-        /// Get snapshot of all entities in zone (for new players joining).
-        /// Only includes alive enemies.
+        /// Snapshot of every visible entity in the zone (no interest filtering).
         /// </summary>
         public List<EntityStateDto> GetSnapshot()
         {
@@ -475,6 +588,39 @@ namespace AmberBackend.Zones
             return filtered;
         }
 
+        /// <summary>
+        /// Snapshot for one player: only entities within their area of interest
+        /// (plus the player themselves). Also records them as "known" for that player.
+        /// Use this for login and state_request instead of GetSnapshot().
+        /// </summary>
+        public List<EntityStateDto> GetSnapshotFor(string playerId)
+        {
+            var full = GetSnapshot();
+            var center = MovementService.GetEntityPosition(playerId);
+            if (center == null)
+                return full;
+
+            var nearby = MovementService.GetNearbyEntities(center, MovementService.AOI_ENTER_RADIUS).ToHashSet();
+            var result = full.Where(e => e.playerId == playerId || nearby.Contains(e.playerId)).ToList();
+
+            lock (_interestLock)
+            {
+                if (!_known.TryGetValue(playerId, out var known))
+                {
+                    known = new HashSet<string>();
+                    _known[playerId] = known;
+                }
+
+                foreach (var e in result)
+                {
+                    if (e.playerId != playerId)
+                        known.Add(e.playerId);
+                }
+            }
+
+            return result;
+        }
+
         public bool HasPlayer(string playerId)
         {
             return _playerIds.Contains(playerId);
@@ -486,7 +632,7 @@ namespace AmberBackend.Zones
         {
             if (_webSocketServer == null) return;
 
-            foreach (var playerId in _playerIds)
+            foreach (var playerId in _playerIds.ToList())
             {
                 var stats = CombatService.GetStats(playerId);
                 if (stats == null) continue;
@@ -508,4 +654,3 @@ namespace AmberBackend.Zones
         }
     }
 }
-

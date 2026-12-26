@@ -174,7 +174,7 @@ public class MessageHandlerService
 
             Console.WriteLine($"[MessageHandler] Player logged in: {request.username} ({playerId}) -> Zone: {zoneId}");
 
-            var snapshot = zone.GetSnapshot();
+            var snapshot = zone.GetSnapshotFor(playerId);
             var snapshotMessage = new
             {
                 type = "state_snapshot",
@@ -295,17 +295,13 @@ public class MessageHandlerService
         if (string.IsNullOrEmpty(playerId)) return;
 
         var session = _sessionManager.GetSession(playerId);
-        if (session == null) return;
-
-        var zone = _zoneManager.GetZone(session.CurrentZoneId);
+        var zone = session == null ? null : _zoneManager.GetZone(session.CurrentZoneId);
         if (zone == null) return;
-
-        var snap = zone.GetSnapshot();
 
         var response = new StateSnapshotMessage
         {
             type = "state_snapshot",
-            entities = snap
+            entities = zone.GetSnapshotFor(playerId)
         };
 
         var json = JsonConvert.SerializeObject(response);

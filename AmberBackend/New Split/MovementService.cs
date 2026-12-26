@@ -19,7 +19,8 @@ public class MovementService
     public event Action<string> OnEntityRemoved;
     private readonly Dictionary<string, Direction> _entityFacing = new();
     private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
-    private const int AOI_RADIUS = 30;
+    public const int AOI_ENTER_RADIUS = 30;  // entities appear when they come this close
+    public const int AOI_RADIUS = 34;        // entities disappear beyond this; also the broadcast radius
     public MovementService(AmberBackend.Zones.ZoneWalkability walkability, AmberBackend.Spatial.SpatialGrid spatialGrid)
     {
         _walkability = walkability;
@@ -158,6 +159,16 @@ public class MovementService
     public Direction GetEntityFacing(string entityId)
     {
         return _entityFacing.GetValueOrDefault(entityId, Direction.Down);
+    }
+
+    /// <summary>
+    /// Entity ids within radius of center that belong to THIS zone.
+    /// </summary>
+    public List<string> GetNearbyEntities(TilePosition center, int radius)
+    {
+        return _spatialGrid.QueryNearby(center, radius)
+            .Where(id => _entities.ContainsKey(id))
+            .ToList();
     }
 
     public void BroadcastEntityTurn(string entityId, Direction direction)
