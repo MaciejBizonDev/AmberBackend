@@ -13,7 +13,6 @@ namespace AmberBackend.Combat
         private readonly TilemapRepository _tilemaps;
         private readonly MovementService _movementService;
 
-        // Zone-aware broadcasting
         private WebSocketServer _webSocketServer;
         private string _zoneId;
 
@@ -93,7 +92,15 @@ namespace AmberBackend.Combat
             sourceStats.Mana = Math.Max(0, sourceStats.Mana - ability.ManaCost);
             StartCooldown(sourceId, abilityId, ability.Cooldown);
 
-            // Broadcast results
+            // Capture every affected entity's position NOW: if one dies, the zone removes it
+            // from MovementService inside OnAbilityResult, and its position would be gone.
+            var affectedPositions = new Dictionary<string, TilePosition>();
+            foreach (var affectedId in context.AffectedEntities)
+            {
+                affectedPositions[affectedId] = _movementService.GetEntityPosition(affectedId) ?? targetPos;
+            }
+
+            // Broadcast results to players near each affected entity
             foreach (var affectedId in context.AffectedEntities)
             {
                 var targetStats = GetStats(affectedId);
@@ -115,33 +122,28 @@ namespace AmberBackend.Combat
 
                 OnAbilityResult?.Invoke(result);
 
-                if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
-                    _webSocketServer.BroadcastToZone(_zoneId, result);
+                _movementService.BroadcastAround(affectedPositions[affectedId], result);
 
-                // One clean line per affected entity
                 var outcome = targetStats.IsDead ? " [KILLED]" : "";
                 Console.WriteLine($"[Combat] {sourceId} -> {affectedId}: {abilityId} {context.DamageAmount}dmg (HP {targetStats.Hp}/{targetStats.MaxHp}){outcome}");
             }
 
-            // Broadcast stats updates
-            if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
+            // Broadcast stats updates to players near each affected entity
+            foreach (var affectedId in context.AffectedEntities)
             {
-                foreach (var affectedId in context.AffectedEntities)
-                {
-                    var targetStats = GetStats(affectedId);
-                    if (targetStats == null)
-                        continue;
+                var targetStats = GetStats(affectedId);
+                if (targetStats == null)
+                    continue; // died and was removed - entity_died covers it
 
-                    _webSocketServer.BroadcastToZone(_zoneId, new StatsUpdateMessage
-                    {
-                        playerId = affectedId,
-                        hp = targetStats.Hp,
-                        maxHp = targetStats.MaxHp,
-                        mana = targetStats.Mana,
-                        maxMana = targetStats.MaxMana,
-                        level = targetStats.Level
-                    });
-                }
+                _movementService.BroadcastAround(affectedPositions[affectedId], new StatsUpdateMessage
+                {
+                    playerId = affectedId,
+                    hp = targetStats.Hp,
+                    maxHp = targetStats.MaxHp,
+                    mana = targetStats.Mana,
+                    maxMana = targetStats.MaxMana,
+                    level = targetStats.Level
+                });
             }
         }
 
@@ -178,6 +180,7 @@ namespace AmberBackend.Combat
                 duration = duration
             });
 
+            // Cooldowns only matter to the player who used the ability
             if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
             {
                 _webSocketServer.SendToPlayer(playerId, new CooldownMessage
