@@ -5,9 +5,9 @@ using AmberBackend.Movement;
 using AmberBackend.Zones;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml.Linq;
 
 public class Program
 {
@@ -26,12 +26,13 @@ public class Program
 
         var tilemaps = new TilemapRepository("Resources/Tilemaps");
         var pathfinder = new GridAStarPathfinder();
+
+        // The overworld's spatial index (instances create their own inside ZoneManager)
         var spatialGrid = new AmberBackend.Spatial.SpatialGrid();
 
         var database = new PlayerDatabase(dbHost, dbPort, dbName, dbUser, dbPassword);
         var playerService = new PlayerService(database);
         var registrationService = new RegistrationService(connectionString);
-        // NEW: Item and inventory services
         var itemDatabase = new ItemDatabase(dbHost, dbPort, dbName, dbUser, dbPassword);
         var inventoryService = new InventoryService(connectionString, itemDatabase);
 
@@ -42,7 +43,6 @@ public class Program
         var zoneManager = new ZoneManager(tilemaps, pathfinder, enemyRepository, zoneRepository, spatialGrid);
         var zoneTransitionService = new ZoneTransitionService(zoneManager, sessionManager, playerService);
 
-        // Pass inventoryService to message handler
         var messageHandler = new MessageHandlerService(
             playerService,
             sessionManager,
@@ -57,13 +57,12 @@ public class Program
             messageHandler,
             playerService,
             zoneManager,
-            sessionManager,
-            spatialGrid
+            sessionManager
         );
 
         zoneManager.SetWebSocketServer(wsServer);
 
-        // Create zones from DB
+        // Create zones from DB: one overworld from all world regions, then each instance
         var zoneDefinitions = zoneRepository.LoadAllZones();
 
         var worldRegions = zoneDefinitions.Where(d => d.ZoneType == "world").ToList();
@@ -78,7 +77,6 @@ public class Program
         database.CleanupOldPlayers(daysInactive: 30);
         Console.WriteLine($"[Database] Total players: {database.GetPlayerCount()}");
         Console.WriteLine($"[Database] Active (7 days): {database.GetActivePlayerCount(7)}");
-
 
         var wsTask = wsServer.StartAsync(cts.Token);
 
@@ -102,7 +100,6 @@ public class Program
             }
         }, cts.Token);
 
-        //Console.WriteLine("Server started on ws:http://0.0.0.0:5000/");
         Console.WriteLine("Auto-save: Every 30 seconds");
         Console.WriteLine("Press Ctrl+C to stop.");
 
@@ -119,5 +116,4 @@ public class Program
         await Task.WhenAll(wsTask, autoSaveTask);
         Console.WriteLine("Server stopped.");
     }
-
 }

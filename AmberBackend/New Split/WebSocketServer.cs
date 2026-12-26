@@ -17,21 +17,18 @@ public class WebSocketServer
     private readonly PlayerService _playerService;
     private readonly ZoneManager _zoneManager;
     private readonly PlayerSessionManager _sessionManager;
-    private readonly SpatialGrid _spatialGrid;
     private string url = "http://+:8080/ws/";
 
     public WebSocketServer(
         MessageHandlerService messageHandler,
         PlayerService playerService,
         ZoneManager zoneManager,
-        PlayerSessionManager sessionManager,
-        SpatialGrid spatialGrid)
+        PlayerSessionManager sessionManager)
     {
         _messageHandler = messageHandler;
         _playerService = playerService;
         _zoneManager = zoneManager;
         _sessionManager = sessionManager;
-        _spatialGrid = spatialGrid;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)

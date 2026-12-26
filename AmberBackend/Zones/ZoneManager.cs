@@ -222,33 +222,6 @@ namespace AmberBackend.Zones
             return _zoneGridPositions.TryGetValue(zoneId, out var pos) ? pos : null;
         }
 
-        /// <summary>
-        /// Legacy edge-crossing between world zones. The overworld has no internal borders now,
-        /// so this returns null for it (only regions are on the grid, and players are never in a region).
-        /// </summary>
-        public string FindAdjacentZoneContaining(string currentZoneId, TilePosition pos)
-        {
-            if (!_zoneGridPositions.ContainsKey(currentZoneId))
-                return null;
-
-            foreach (GridDirection dir in Enum.GetValues(typeof(GridDirection)))
-            {
-                var neighborId = GetNeighbor(currentZoneId, dir);
-                if (neighborId == null) continue;
-
-                var neighbor = GetZone(neighborId);
-                if (neighbor == null) continue;
-
-                if (pos.X >= neighbor.MinX && pos.X <= neighbor.MaxX &&
-                    pos.Y >= neighbor.MinY && pos.Y <= neighbor.MaxY)
-                {
-                    return neighborId;
-                }
-            }
-
-            return null;
-        }
-
         public Dictionary<GridDirection8, string> GetAllNeighbors(string zoneId)
         {
             var result = new Dictionary<GridDirection8, string>();
@@ -277,38 +250,6 @@ namespace AmberBackend.Zones
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// Neighbor data for the legacy edge-crossing client flow.
-        /// The overworld already sends walkability for ALL regions at login,
-        /// so for the overworld this returns an empty list.
-        /// </summary>
-        public List<object> BuildNeighborData(string zoneId)
-        {
-            var neighbors = GetAllNeighbors(zoneId);
-            var payload = new List<object>();
-
-            foreach (var kvp in neighbors)
-            {
-                var neighborZone = GetZone(kvp.Value);
-                if (neighborZone == null) continue;
-
-                var walkData = neighborZone.MovementService.GetWalkabilityData();
-
-                payload.Add(new
-                {
-                    zoneId = kvp.Value,
-                    direction = kvp.Key.ToString(),
-                    minX = walkData.MinX,
-                    minY = walkData.MinY,
-                    maxX = walkData.MaxX,
-                    maxY = walkData.MaxY,
-                    walkableTiles = walkData.WalkableTiles.Select(t => new { x = t.X, y = t.Y })
-                });
-            }
-
-            return payload;
         }
 
         // ============================================================

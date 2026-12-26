@@ -140,7 +140,9 @@ public class MessageHandlerService
                 zoneId = "test_zone";
                 zone = _zoneManager.GetZone(zoneId);
             }
-            zoneId = zone.ZoneId;
+
+            zoneId = zone.ZoneId;   // world regions (test_zone, west_zone) resolve to "overworld"
+
             var spawnPos = new TilePosition(playerData.LastX, playerData.LastY);
             zone.AddPlayer(playerId, spawnPos);
             _sessionManager.SetPlayerZone(playerId, zoneId);
@@ -166,14 +168,13 @@ public class MessageHandlerService
                 }
             };
 
-
-
             var json = JsonConvert.SerializeObject(response);
             var buf = Encoding.UTF8.GetBytes(json);
             await ws.SendAsync(buf, WebSocketMessageType.Text, true, CancellationToken.None);
 
             Console.WriteLine($"[MessageHandler] Player logged in: {request.username} ({playerId}) -> Zone: {zoneId}");
 
+            // Only entities within the player's area of interest
             var snapshot = zone.GetSnapshotFor(playerId);
             var snapshotMessage = new
             {
@@ -186,18 +187,6 @@ public class MessageHandlerService
             await ws.SendAsync(snapshotBuf, WebSocketMessageType.Text, true, CancellationToken.None);
 
             Console.WriteLine($"[MessageHandler] Sent state snapshot to {playerId}: {snapshot.Count} entities");
-
-            // Send neighbor zone data (for seamless world)
-            var neighborData = _zoneManager.BuildNeighborData(zoneId);
-            var neighborMsg = new
-            {
-                type = "neighbor_zones",
-                neighbors = neighborData
-            };
-            var neighborJson = JsonConvert.SerializeObject(neighborMsg);
-            var neighborBuf = Encoding.UTF8.GetBytes(neighborJson);
-            await ws.SendAsync(neighborBuf, WebSocketMessageType.Text, true, CancellationToken.None);
-            Console.WriteLine($"[MessageHandler] Sent {neighborData.Count} neighbor zones to {playerId}");
 
             var abilities = _abilityRepository.LoadPlayerAbilities(playerId);
             var abilitiesMessage = new
@@ -256,30 +245,18 @@ public class MessageHandlerService
 
         var newPosition = new TilePosition { X = update.x, Y = update.y };
 
-        // EDGE-CROSSING: is the new position outside this zone but inside a neighbor?
-        bool outsideCurrentZone = newPosition.X < zone.MinX || newPosition.X > zone.MaxX ||
-                                   newPosition.Y < zone.MinY || newPosition.Y > zone.MaxY;
-
-        if (outsideCurrentZone)
-        {
-            var neighborId = _zoneManager.FindAdjacentZoneContaining(session.CurrentZoneId, newPosition);
-            if (neighborId != null)
-            {
-                // Transition to the neighbor zone at the same (continuous) position
-                _zoneTransitionService.TransitionPlayerToZone(playerId, session.CurrentZoneId, neighborId, newPosition);
-                return; // transition handles everything
-            }
-            // else: outside bounds with no neighbor → fall through, normal update will reject it
-        }
-
-        // Normal within-zone movement
         zone.MovementService.OnPositionUpdate(playerId, newPosition);
 
-        var portal = zone.CheckForPortal(newPosition);
-        if (portal != null)
+        // Only trigger a portal if the server actually accepted the move
+        var actualPosition = zone.MovementService.GetEntityPosition(playerId);
+        if (actualPosition != null && actualPosition.X == newPosition.X && actualPosition.Y == newPosition.Y)
         {
-            Console.WriteLine($"[MessageHandler] Player {playerId} triggered portal {portal.PortalId}");
-            _zoneTransitionService.TransitionPlayer(playerId, portal);
+            var portal = zone.CheckForPortal(newPosition);
+            if (portal != null)
+            {
+                Console.WriteLine($"[MessageHandler] Player {playerId} triggered portal {portal.PortalId}");
+                _zoneTransitionService.TransitionPlayer(playerId, portal);
+            }
         }
 
         await Task.CompletedTask;
