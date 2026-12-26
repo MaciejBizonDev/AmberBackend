@@ -200,6 +200,23 @@ public class MovementService
         return _walkability;
     }
 
+    /// <summary>
+    /// Send a message to every player within AOI_RADIUS of a position (this zone's grid).
+    /// </summary>
+    public void BroadcastAround(TilePosition center, object message)
+    {
+        if (_webSocketServer == null || center == null) return;
+        _webSocketServer.BroadcastToNearby(_spatialGrid, center, AOI_RADIUS, message);
+    }
+
+    /// <summary>
+    /// Send a message to every player near an entity's current position.
+    /// </summary>
+    public void BroadcastAroundEntity(string entityId, object message)
+    {
+        BroadcastAround(GetEntityPosition(entityId), message);
+    }
+
     private class EntityState
     {
         public string EntityId { get; set; }

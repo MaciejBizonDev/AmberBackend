@@ -252,6 +252,9 @@ namespace AmberBackend.Zones
             if (spawn == null)
                 return;
 
+            // Grab the position before removal, so we know who to tell
+            var deathPos = MovementService.GetEntityPosition(spawn.EnemyId);
+
             AIService.UnregisterEnemy(spawn.EnemyId);
             MovementService.RemoveEntity(spawn.EnemyId);
             CombatService.RemoveEntity(spawn.EnemyId);
@@ -262,16 +265,11 @@ namespace AmberBackend.Zones
             var respawnTime = spawn.Template?.RespawnTime ?? 10f;
             Console.WriteLine($"[Zone:{ZoneId}] Enemy {spawn.EnemyId} killed. Respawning in {respawnTime}s");
 
-            // Still zone-wide for now (Phase 5 moves this to proximity).
-            // Interest management sends a harmless entity_removed afterwards.
-            if (_webSocketServer != null)
+            MovementService.BroadcastAround(deathPos, new
             {
-                _webSocketServer.BroadcastToZone(ZoneId, new
-                {
-                    type = "entity_died",
-                    playerId = spawn.EnemyId
-                });
-            }
+                type = "entity_died",
+                playerId = spawn.EnemyId
+            });
         }
 
         // ============================================================
@@ -640,7 +638,7 @@ namespace AmberBackend.Zones
                 // Only broadcast if not full HP or full mana (to save bandwidth)
                 if (stats.Hp >= stats.MaxHp && stats.Mana >= stats.MaxMana) continue;
 
-                _webSocketServer.BroadcastToZone(ZoneId, new
+                MovementService.BroadcastAroundEntity(playerId, new
                 {
                     type = "stats_update",
                     playerId = playerId,
