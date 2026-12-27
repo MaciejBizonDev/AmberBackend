@@ -22,7 +22,7 @@ namespace AmberBackend.Zones
         public const int ZONE_SIZE = 100;
 
         private readonly Dictionary<string, Zone> _zones = new Dictionary<string, Zone>();
-        private readonly TilemapRepository _tilemaps;
+        //private readonly TilemapRepository _tilemaps;
         private readonly GridAStarPathfinder _pathfinder;
         private readonly EnemyRepository _enemyRepository;
         private readonly Dictionary<string, EnemyTemplate> _enemyTemplates;
@@ -39,9 +39,9 @@ namespace AmberBackend.Zones
         private readonly Dictionary<(int x, int y), string> _worldGrid = new();
         private readonly Dictionary<string, (int x, int y)> _zoneGridPositions = new();
 
-        public ZoneManager(TilemapRepository tilemaps, GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid)
+        public ZoneManager(GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid)
         {
-            _tilemaps = tilemaps;
+            //_tilemaps = tilemaps;
             _pathfinder = pathfinder;
             _enemyRepository = enemyRepository;
             _zoneRepository = zoneRepository;
@@ -89,7 +89,7 @@ namespace AmberBackend.Zones
                 MaxY = regions.Max(r => r.MaxY)
             };
 
-            var zone = new Zone(definition, _tilemaps, _pathfinder, _spatialGrid);
+            var zone = new Zone(definition, _pathfinder, _spatialGrid);
             zone.SetBroadcaster(_webSocketServer);
 
             // Merge every region's content into the one overworld zone
@@ -149,7 +149,7 @@ namespace AmberBackend.Zones
                 throw new InvalidOperationException("WebSocketServer must be set before creating zones");
             }
 
-            var zone = new Zone(definition, _tilemaps, _pathfinder, new AmberBackend.Spatial.SpatialGrid());
+            var zone = new Zone(definition, _pathfinder, new AmberBackend.Spatial.SpatialGrid());
             zone.SetBroadcaster(_webSocketServer);
 
             var enemySpawns = _enemyRepository.LoadSpawnsForZone(definition.ZoneId, _enemyTemplates);

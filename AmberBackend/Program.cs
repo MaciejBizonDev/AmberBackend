@@ -24,7 +24,6 @@ public class Program
         string dbPassword = Environment.GetEnvironmentVariable("DB_PASSWORD") ?? "game123";
         string connectionString = $"Host={dbHost};Port={dbPort};Database={dbName};Username={dbUser};Password={dbPassword}";
 
-        var tilemaps = new TilemapRepository("Resources/Tilemaps");
         var pathfinder = new GridAStarPathfinder();
 
         // The overworld's spatial index (instances create their own inside ZoneManager)
@@ -40,7 +39,7 @@ public class Program
         var enemyRepository = new EnemyRepository(connectionString);
         var zoneRepository = new ZoneRepository(connectionString);
         var abilityRepository = new AbilityRepository(connectionString);
-        var zoneManager = new ZoneManager(tilemaps, pathfinder, enemyRepository, zoneRepository, spatialGrid);
+        var zoneManager = new ZoneManager(pathfinder, enemyRepository, zoneRepository, spatialGrid);
         var zoneTransitionService = new ZoneTransitionService(zoneManager, sessionManager, playerService);
 
         var messageHandler = new MessageHandlerService(

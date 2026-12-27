@@ -10,7 +10,6 @@ namespace AmberBackend.Combat
     {
         private readonly Dictionary<string, PlayerStats> _entityStats = new();
         private readonly Dictionary<string, Dictionary<string, DateTime>> _cooldowns = new();
-        private readonly TilemapRepository _tilemaps;
         private readonly MovementService _movementService;
 
         private WebSocketServer _webSocketServer;
@@ -20,9 +19,8 @@ namespace AmberBackend.Combat
         public event Action<StatsUpdateMessage> OnStatsUpdate;
         public event Action<CooldownMessage> OnCooldownStart;
 
-        public CombatService(TilemapRepository tilemaps, MovementService movementService)
+        public CombatService(MovementService movementService)
         {
-            _tilemaps = tilemaps;
             _movementService = movementService;
         }
 

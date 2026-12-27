@@ -54,12 +54,12 @@ namespace AmberBackend.Zones
         private Task _respawnTask;
 
         private WebSocketServer _webSocketServer;
-        private readonly TilemapRepository _tilemaps;
+        //private readonly TilemapRepository _tilemaps;
         private readonly GridAStarPathfinder _pathfinder;
         private readonly Dictionary<string, NpcSpawnPoint> _npcSpawns = new Dictionary<string, NpcSpawnPoint>();
         private int _statsBroadcastCounter = 0;
 
-        public Zone(ZoneDefinition definition, TilemapRepository tilemaps, GridAStarPathfinder pathfinder, AmberBackend.Spatial.SpatialGrid spatialGrid)
+        public Zone(ZoneDefinition definition, GridAStarPathfinder pathfinder, AmberBackend.Spatial.SpatialGrid spatialGrid)
         {
             ZoneId = definition.ZoneId;
             Name = definition.Name;
@@ -68,7 +68,7 @@ namespace AmberBackend.Zones
             MaxX = definition.MaxX;
             MaxY = definition.MaxY;
 
-            _tilemaps = tilemaps;
+            
             _pathfinder = pathfinder;
 
             ZoneWalkability walkability;
@@ -92,8 +92,8 @@ namespace AmberBackend.Zones
             }
 
             MovementService = new MovementService(walkability, spatialGrid);
-            NPCService = new NPCService(tilemaps, pathfinder);
-            CombatService = new CombatService(tilemaps, MovementService);
+            NPCService = new NPCService();
+            CombatService = new CombatService(MovementService);
 
             CombatService.OnAbilityResult += HandleAbilityResult;
 

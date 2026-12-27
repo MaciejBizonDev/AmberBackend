@@ -5,15 +5,12 @@ public class NPCService
 {
     private readonly Dictionary<string, NPC> _npcs = new Dictionary<string, NPC>();
     private readonly HashSet<string> _disabledNpcs = new HashSet<string>();
-    private readonly TilemapRepository _tilemaps;
-    private readonly GridAStarPathfinder _pathfinder;
 
     public event System.Action<string, TilePosition, TilePosition, float> OnNpcMove;
 
-    public NPCService(TilemapRepository tilemaps, GridAStarPathfinder pathfinder)
+    public NPCService()
     {
-        _tilemaps = tilemaps;
-        _pathfinder = pathfinder;
+
     }
 
     public void SpawnNpc(string npcId, TilePosition startPosition, List<TilePosition> patrolPath, float speed)

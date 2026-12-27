@@ -111,7 +111,14 @@ public class MovementService
 
     public void BroadcastNpcMovement(string npcId, TilePosition from, TilePosition to, float duration)
     {
+        // Keep the authoritative position in sync, not just the grid.
+        // GetEntityPosition, snapshots, interest spawns and combat range checks all read _entities.
+        if (_entities.TryGetValue(npcId, out var state))
+        {
+            state.Position = to;
+        }
         _spatialGrid.UpdateEntity(npcId, to);
+
         OnEntityMove?.Invoke(npcId, from, to, duration);
 
         if (_webSocketServer != null && !string.IsNullOrEmpty(_zoneId))
