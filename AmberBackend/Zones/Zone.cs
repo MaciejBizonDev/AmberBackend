@@ -92,7 +92,7 @@ namespace AmberBackend.Zones
             }
 
             MovementService = new MovementService(walkability, spatialGrid);
-            NPCService = new NPCService();
+            NPCService = new NPCService(MovementService.GetWalkability().IsWalkable);
             CombatService = new CombatService(MovementService);
 
             CombatService.OnAbilityResult += HandleAbilityResult;

@@ -109,10 +109,15 @@ public class MovementService
         }
     }
 
-    public void BroadcastNpcMovement(string npcId, TilePosition from, TilePosition to, float duration)
+    /// <summary>
+    /// Move an NPC/enemy and broadcast it. Returns false (and does nothing) if the target tile
+    /// isn't walkable, so no AI behavior or patrol can walk onto obstacles or off the map.
+    /// </summary>
+    public bool BroadcastNpcMovement(string npcId, TilePosition from, TilePosition to, float duration)
     {
-        // Keep the authoritative position in sync, not just the grid.
-        // GetEntityPosition, snapshots, interest spawns and combat range checks all read _entities.
+        if (!IsWalkable(to))
+            return false;
+
         if (_entities.TryGetValue(npcId, out var state))
         {
             state.Position = to;
@@ -134,6 +139,8 @@ public class MovementService
                 duration = duration
             });
         }
+
+        return true;
     }
 
     public List<EntityStateDto> GetAllEntitiesSnapshot()

@@ -87,16 +87,19 @@ namespace AmberBackend.AI.Actions
 
         private void TriggerMove(AIContext context, TilePosition from, TilePosition to)
         {
-            float duration = 1.0f / MOVE_SPEED;
+            float speed = 2f;
+            float distance = Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y);
+            float duration = distance / speed;
 
-            context.MovementService.BroadcastNpcMovement(
-                context.EntityId, from, to, duration
-            );
+            bool moved = context.MovementService.BroadcastNpcMovement(context.EntityId, from, to, duration);
+            if (!moved)
+            {
+                _currentPath = null;   // blocked: recalculate the path next tick
+                return;
+            }
 
-            context.MovementService.OnPositionUpdate(context.EntityId, to);
             context.CurrentPosition = to;
-
-            Console.WriteLine($"[AI:{context.EntityId}] Moving: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
+            Console.WriteLine($"[AI:{context.EntityId}] Moving to chase: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
         }
 
         public override void Reset()

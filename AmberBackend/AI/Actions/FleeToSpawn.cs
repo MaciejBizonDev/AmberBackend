@@ -4,11 +4,15 @@ using System;
 namespace AmberBackend.AI.Actions
 {
     /// <summary>
-    /// Flee back to spawn position.
+    /// Flee back to spawn position along a walkable path.
     /// </summary>
     public class FleeToSpawn : BehaviorNode
     {
+        private const float FleeSpeed = 3f;        // tiles/second
+        private const float TickSeconds = 0.1f;    // AI tick interval
+
         private System.Collections.Generic.List<TilePosition> _fleePath;
+        private float _moveCooldown = 0f;
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -18,16 +22,24 @@ namespace AmberBackend.AI.Actions
             {
                 context.TargetPlayerId = null;
                 context.TargetPosition = null;
+                _fleePath = null;
                 Console.WriteLine($"[AI:{context.EntityId}] Reached spawn, resetting");
                 return NodeStatus.Success;
             }
 
-            // Calculate path if needed
+            // Wait for the previous step's animation to finish
+            if (_moveCooldown > 0f)
+            {
+                _moveCooldown -= TickSeconds;
+                return NodeStatus.Running;
+            }
+
+            // Calculate path to SPAWN (was wrongly pathing to the target player)
             if (_fleePath == null || _fleePath.Count == 0)
             {
                 _fleePath = context.Pathfinder.FindPath(
                     context.CurrentPosition,
-                    context.TargetPosition,
+                    context.SpawnPosition,
                     context.MovementService.GetWalkability()
                 );
 
@@ -38,8 +50,7 @@ namespace AmberBackend.AI.Actions
                 }
 
                 // Remove first cell if it's our current position
-                if (_fleePath.Count > 0 &&
-                    _fleePath[0].X == context.CurrentPosition.X &&
+                if (_fleePath[0].X == context.CurrentPosition.X &&
                     _fleePath[0].Y == context.CurrentPosition.Y)
                 {
                     _fleePath.RemoveAt(0);
@@ -51,50 +62,44 @@ namespace AmberBackend.AI.Actions
                 }
             }
 
-            // Move to next cell
             var nextCell = _fleePath[0];
 
+            // Already on the next cell? Drop it and continue next tick
             if (context.CurrentPosition.X == nextCell.X && context.CurrentPosition.Y == nextCell.Y)
             {
                 _fleePath.RemoveAt(0);
+                return _fleePath.Count == 0 ? NodeStatus.Success : NodeStatus.Running;
+            }
 
-                if (_fleePath.Count == 0)
-                {
-                    return NodeStatus.Success;
-                }
-
+            if (!TriggerMove(context, nextCell))
+            {
+                // Blocked (something changed since the path was made) - recalculate next tick
+                _fleePath = null;
                 return NodeStatus.Running;
             }
 
-            // Trigger movement
-            TriggerMove(context, context.CurrentPosition, nextCell);
-
+            _fleePath.RemoveAt(0);
             return NodeStatus.Running;
         }
 
-        private void TriggerMove(AIContext context, TilePosition from, TilePosition to)
+        private bool TriggerMove(AIContext context, TilePosition to)
         {
-            float speed = 3f;
+            var from = context.CurrentPosition;
             float distance = Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y);
-            float duration = distance / speed;
+            float duration = distance / FleeSpeed;
 
-            context.MovementService.BroadcastNpcMovement(
-                context.EntityId,
-                from,
-                to,
-                duration
-            );
+            if (!AIMove.TryStep(context, to, duration))
+                return false;
 
-            // IMPORTANT: Update server-side position immediately
-            context.MovementService.OnPositionUpdate(context.EntityId, to);
-            context.CurrentPosition = to;
-
+            _moveCooldown = duration;
             Console.WriteLine($"[AI:{context.EntityId}] Fleeing to spawn: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
+            return true;
         }
 
         public override void Reset()
         {
             _fleePath = null;
+            _moveCooldown = 0f;
         }
     }
 }
