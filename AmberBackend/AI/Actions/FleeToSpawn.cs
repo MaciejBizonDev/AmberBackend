@@ -16,6 +16,10 @@ namespace AmberBackend.AI.Actions
             if (context.CurrentPosition.X == context.SpawnPosition.X &&
                 context.CurrentPosition.Y == context.SpawnPosition.Y)
             {
+                // Was already here, nothing to reset
+                if (_fleePath == null)
+                    return NodeStatus.Success;
+
                 context.TargetPlayerId = null;
                 context.TargetPosition = null;
                 _fleePath = null;

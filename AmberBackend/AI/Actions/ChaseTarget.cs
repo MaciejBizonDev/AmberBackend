@@ -40,18 +40,15 @@ namespace AmberBackend.AI.Actions
 
             if (needsRepath)
             {
-                _currentPath = context.Pathfinder.FindPath(
-                    context.CurrentPosition,
-                    context.TargetPosition,
-                    context.MovementService.GetWalkability()
-                );
+                _currentPath = AIMove.FindChasePath(context, context.TargetPosition);
 
                 _lastTargetPosition = new TilePosition(context.TargetPosition.X, context.TargetPosition.Y);
 
                 if (_currentPath == null || _currentPath.Count == 0)
                 {
                     Console.WriteLine($"[AI:{context.EntityId}] Cannot find path to {context.TargetPlayerId}");
-                    return NodeStatus.Failure;
+                    context.EndCombat = true;   // ResetCombat takes over next tick
+                    return NodeStatus.Running;
                 }
 
                 if (_currentPath.Count > 0 &&

@@ -19,6 +19,7 @@ namespace AmberBackend.AI
         private readonly string _zoneId;
         private readonly NPCStateManager _stateManager;
         private readonly WebSocketServer _webSocketServer;
+        private const float UnreachableRecheckSeconds = 1f;
 
         public AIService(
             MovementService movementService,
@@ -58,12 +59,16 @@ namespace AmberBackend.AI
                 PatrolSpeed = template.PatrolSpeed ?? template.Speed,
                 ChaseSpeed = template.ChaseSpeed ?? template.Speed,
                 FleeSpeed = template.FleeSpeed ?? template.Speed,
-                AggroRange = 5,
                 AttackRange = 1,
                 FleeHealthThreshold = 0.2f
             };
 
             ConfigureAbilities(context, behaviorType);
+
+            // Other types keep the default: they don't attack, but use it to notice players
+            if (context.CanFight)
+                context.AggroRange = template.AggroRange;
+
             var behaviorTree = CreateBehaviorTree(behaviorType);
             var controller = new AIController(enemyId, behaviorTree, context);
 
@@ -108,8 +113,14 @@ namespace AmberBackend.AI
 
         public void NotifyPlayerNearby(string playerId, TilePosition playerPosition)
         {
+            if (_combatService.GetStats(playerId)?.IsDead == true)
+                return;
+
             foreach (var controller in _aiControllers.Values)
             {
+                if (controller.Context.IsReturning)
+                    continue;
+
                 // If AI has THIS player as target, update their position
                 if (controller.Context.TargetPlayerId == playerId)
                 {
@@ -117,7 +128,7 @@ namespace AmberBackend.AI
 
                     // Check leash: drop target if too far
                     int distance = ChebyshevDistance(playerPosition, controller.Context.CurrentPosition);
-                    if (distance > controller.Context.AggroRange * 2)  // Leash = 2x aggro range
+                    if (distance > controller.Context.ChaseRange)
                     {
                         Console.WriteLine($"[AIService:{_zoneId}] {controller.EntityId} lost target {playerId} (too far: {distance})");
                         controller.Context.TargetPlayerId = null;
@@ -130,12 +141,39 @@ namespace AmberBackend.AI
                 if (string.IsNullOrEmpty(controller.Context.TargetPlayerId))
                 {
                     int distance = ChebyshevDistance(playerPosition, controller.Context.CurrentPosition);
-                    if (distance <= controller.Context.AggroRange)
+                    if (distance <= controller.Context.AggroRange && CanEngage(controller.Context, playerId, playerPosition))
                     {
                         SetTarget(controller.EntityId, playerId, playerPosition);
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Fighting enemies ignore players they have no path to.
+        /// </summary>
+        private static bool CanEngage(AIContext context, string playerId, TilePosition playerPosition)
+        {
+            if (!context.CanFight || ChebyshevDistance(playerPosition, context.CurrentPosition) <= context.AttackRange)
+                return true;
+
+            if (context.UnreachableUntil.TryGetValue(playerId, out var checkAgainAt))
+            {
+                if (context.CurrentTime < checkAgainAt)
+                    return false;
+                context.UnreachableUntil.Remove(playerId);
+            }
+
+            if (AIMove.FindChasePath(context, playerPosition).Count > 0)
+                return true;
+
+            context.UnreachableUntil[playerId] = context.CurrentTime + UnreachableRecheckSeconds;
+
+            // Shot at from somewhere it can't reach: recover instead of being worn down
+            if (context.Stats != null && context.Stats.Hp < context.Stats.MaxHp)
+                context.EngagedAt ??= context.CurrentPosition;
+
+            return false;
         }
 
         private static int ChebyshevDistance(TilePosition a, TilePosition b)
@@ -148,6 +186,7 @@ namespace AmberBackend.AI
             switch (behaviorType)
             {
                 case AIBehaviorType.MeleeAggressive:
+                case AIBehaviorType.MeleeCowardly:
                     context.Abilities.Add(new AIAbility("basic_attack", AbilityDefinition.BasicAttack));
                     context.Abilities.Add(new AIAbility("power_strike", AbilityDefinition.PowerStrike));
                     break;
@@ -170,7 +209,8 @@ namespace AmberBackend.AI
         {
             return behaviorType switch
             {
-                AIBehaviorType.MeleeAggressive => CreateMeleeAggressiveTree(),
+                AIBehaviorType.MeleeAggressive => CreateMeleeTree(),
+                AIBehaviorType.MeleeCowardly => CreateMeleeTree(fleeBelowHealth: 0.2f),
                 AIBehaviorType.Merchant => CreateMerchantTree(),
                 AIBehaviorType.QuestGiver => CreateQuestGiverTree(),
                 AIBehaviorType.Critter => CreateCritterTree(),
@@ -180,14 +220,22 @@ namespace AmberBackend.AI
             };
         }
 
-        private BehaviorNode CreateMeleeAggressiveTree()
+        /// <param name="fleeBelowHealth">Run away once per fight at this share of health. Null = fight to the death.</param>
+        private BehaviorNode CreateMeleeTree(float? fleeBelowHealth = null)
         {
-            return new Selector(
-                // Combat behaviors
-                new Sequence(
-                    new IsHealthLow(0.2f),
-                    new FleeToSpawn()
-                ),
+            var children = new List<BehaviorNode> { new ResetCombat() };
+
+            if (fleeBelowHealth.HasValue)
+            {
+                children.Add(new Sequence(
+                    new HasTarget(),
+                    new IsHealthLow(fleeBelowHealth.Value),
+                    new FleeThenReturn()
+                ));
+            }
+
+            children.AddRange(new BehaviorNode[]
+            {
                 new Sequence(
                     new HasTarget(),
                     new IsPlayerInRange(1),
@@ -203,13 +251,14 @@ namespace AmberBackend.AI
                 ),
                 new Sequence(
                     new HasTarget(),
-                    new IsPlayerInRange(10),
                     new ChaseTarget()
                 ),
 
                 // Idle: Patrol if path exists
                 new PatrolAction()
-            );
+            });
+
+            return new Selector(children.ToArray());
         }
 
         private BehaviorNode CreateMerchantTree()
@@ -264,7 +313,8 @@ namespace AmberBackend.AI
 public enum AIBehaviorType
 {
     // Combat
-    MeleeAggressive,
+    MeleeAggressive,    // Fights to the death
+    MeleeCowardly,      // At 20% health runs off for a while, then comes back to fight
     RangedKiter,
     Boss,
 

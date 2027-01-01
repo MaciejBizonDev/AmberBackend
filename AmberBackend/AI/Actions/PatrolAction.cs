@@ -6,7 +6,8 @@ namespace AmberBackend.AI.Actions
 {
     /// <summary>
     /// Patrol along a predefined path, only on walkable tiles.
-    /// If a waypoint can't be reached (blocked both ways), skip to the next one.
+    /// If the direct way to a waypoint is blocked (e.g. after a chase), find a path around.
+    /// If there is none, skip to the next waypoint.
     /// </summary>
     public class PatrolAction : BehaviorNode
     {
@@ -16,6 +17,7 @@ namespace AmberBackend.AI.Actions
         private List<TilePosition> _patrolPath;
         private int _currentWaypointIndex = 0;
         private float _waitTimer = 0f;
+        private List<TilePosition> _detour;   // steps around an obstacle to the current waypoint
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -46,15 +48,17 @@ namespace AmberBackend.AI.Actions
             if (context.CurrentPosition.X == targetWaypoint.X &&
                 context.CurrentPosition.Y == targetWaypoint.Y)
             {
+                _detour = null;
                 _waitTimer = WaitTimeAtWaypoint;
                 AdvanceWaypoint();
                 return NodeStatus.Running;
             }
 
-            // Move toward waypoint; if blocked both ways, give up on this waypoint
+            // Move toward waypoint; if it can't be reached, give up on this waypoint
             if (!MoveTowardWaypoint(context, targetWaypoint))
             {
                 Console.WriteLine($"[AI:{context.EntityId}] Patrol waypoint ({targetWaypoint.X},{targetWaypoint.Y}) blocked, skipping");
+                _waitTimer = WaitTimeAtWaypoint;
                 AdvanceWaypoint();
             }
 
@@ -68,10 +72,13 @@ namespace AmberBackend.AI.Actions
 
         /// <summary>
         /// One step toward the waypoint: try the longer axis first, then the other.
-        /// Returns false if both are blocked.
+        /// If both are blocked, follow a path around. Returns false if there is none.
         /// </summary>
         private bool MoveTowardWaypoint(AIContext context, TilePosition waypoint)
         {
+            if (_detour != null && _detour.Count > 0)
+                return FollowDetour(context);
+
             int dx = Math.Sign(waypoint.X - context.CurrentPosition.X);
             int dy = Math.Sign(waypoint.Y - context.CurrentPosition.Y);
 
@@ -91,12 +98,34 @@ namespace AmberBackend.AI.Actions
             if (second != null && AIMove.TryStep(context, second, stepDuration))
                 return true;
 
+            var walkability = context.MovementService.GetWalkability();
+            if (!walkability.IsWalkable(waypoint))
+                return false;
+
+            _detour = context.Pathfinder.FindPath(context.CurrentPosition, waypoint, walkability);
+            if (_detour.Count < 2)
+                return false;
+
+            _detour.RemoveAt(0);   // the tile we're standing on
+            return FollowDetour(context);
+        }
+
+        private bool FollowDetour(AIContext context)
+        {
+            var next = _detour[0];
+            _detour.RemoveAt(0);
+
+            if (AIMove.TryStep(context, next, 1f / context.PatrolSpeed))
+                return true;
+
+            _detour = null;
             return false;
         }
 
         public override void Reset()
         {
             _waitTimer = 0f;
+            _detour = null;
         }
     }
 }

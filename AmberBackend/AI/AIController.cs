@@ -61,14 +61,14 @@ namespace AmberBackend.AI
             {
                 var targetPos = Context.MovementService.GetEntityPosition(Context.TargetPlayerId);
 
-                if (targetPos != null)
+                if (targetPos != null && Context.CombatService.GetStats(Context.TargetPlayerId)?.IsDead != true)
                 {
                     Context.TargetPosition = targetPos;
                 }
                 else
                 {
                     // Target no longer exists (logged out, died, etc.)
-                    Console.WriteLine($"[AI:{EntityId}] Lost target {Context.TargetPlayerId} (no longer exists)");
+                    Console.WriteLine($"[AI:{EntityId}] Lost target {Context.TargetPlayerId} (dead or no longer exists)");
                     Context.TargetPlayerId = null;
                     Context.TargetPosition = null;
                     return;
@@ -80,7 +80,7 @@ namespace AmberBackend.AI
                     Math.Abs(Context.TargetPosition.Y - Context.CurrentPosition.Y)
                 );
 
-                int chaseRange = Context.AggroRange * 2;
+                int chaseRange = Context.ChaseRange;
                 if (distance > chaseRange)
                 {
                     Console.WriteLine($"[AI:{EntityId}] Lost target {Context.TargetPlayerId} (too far: {distance} > {chaseRange})");

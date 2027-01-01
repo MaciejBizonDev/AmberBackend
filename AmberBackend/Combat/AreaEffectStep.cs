@@ -31,6 +31,9 @@ namespace AmberBackend.Combat.Steps
             // Add to affected list (avoid duplicates)
             foreach (var entityId in foundEntities)
             {
+                if (combatService.GetStats(entityId)?.IsAttackable != true)
+                    continue;
+
                 if (!context.AffectedEntities.Contains(entityId))
                 {
                     context.AffectedEntities.Add(entityId);

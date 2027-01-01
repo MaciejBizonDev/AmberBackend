@@ -10,14 +10,14 @@ public class GridAStarPathfinder
 
     public GridAStarPathfinder() { }
 
-    public List<TilePosition> FindPath(TilePosition start, TilePosition target, ZoneWalkability walkability)
+    public List<TilePosition> FindPath(TilePosition start, TilePosition target, ZoneWalkability walkability, int maxTiles = int.MaxValue)
     {
         var open = new List<Node>();
         var closed = new HashSet<(int, int)>();
         var startNode = new Node(start, 0, H(start, target), null);
         open.Add(startNode);
 
-        while (open.Count > 0)
+        while (open.Count > 0 && closed.Count < maxTiles)
         {
             var current = open.OrderBy(n => n.F).ThenBy(n => n.H).First();
             if (current.Pos.X == target.X && current.Pos.Y == target.Y)
