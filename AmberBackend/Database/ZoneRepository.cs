@@ -36,7 +36,7 @@ namespace AmberBackend.Database
             conn.Open();
 
             using var cmd = new NpgsqlCommand(
-                "SELECT spawn_id, npc_id, role, x, y, patrol_path, speed FROM zone_npc_spawns WHERE zone_id = @zoneId",
+                "SELECT spawn_id, npc_id, role, x, y, patrol_path, speed, patrol_speed FROM zone_npc_spawns WHERE zone_id = @zoneId",
                 conn);
             cmd.Parameters.AddWithValue("zoneId", zoneId);
             using var reader = cmd.ExecuteReader();
@@ -57,7 +57,8 @@ namespace AmberBackend.Database
                     Role = role,
                     SpawnPosition = new TilePosition(reader.GetInt32(3), reader.GetInt32(4)),
                     PatrolPath = ParseTilePositions(patrolJson),
-                    Speed = reader.GetFloat(6)
+                    Speed = reader.GetFloat(6),
+                    PatrolSpeed = reader.IsDBNull(7) ? null : reader.GetFloat(7)
                 });
             }
 

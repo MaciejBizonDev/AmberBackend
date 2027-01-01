@@ -3,6 +3,7 @@ using AmberBackend.AI.Composites;
 using AmberBackend.AI.Conditions;
 using AmberBackend.Combat;
 using AmberBackend.Movement;
+using AmberBackend.Zones;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,9 +39,10 @@ namespace AmberBackend.AI
         public void RegisterEnemy(
             string enemyId,
             TilePosition spawnPosition,
-            AIBehaviorType behaviorType,
+            EnemyTemplate template,
             List<TilePosition> patrolPath = null)
         {
+            var behaviorType = template.AIBehavior;
             var context = new AIContext
             {
                 EntityId = enemyId,
@@ -53,6 +55,9 @@ namespace AmberBackend.AI
                 StateManager = _stateManager,
                 WebSocketServer = _webSocketServer,
                 ZoneId = _zoneId,
+                PatrolSpeed = template.PatrolSpeed ?? template.Speed,
+                ChaseSpeed = template.ChaseSpeed ?? template.Speed,
+                FleeSpeed = template.FleeSpeed ?? template.Speed,
                 AggroRange = 5,
                 AttackRange = 1,
                 FleeHealthThreshold = 0.2f

@@ -8,8 +8,6 @@ namespace AmberBackend.AI.Actions
     /// </summary>
     public class FleeToSpawn : BehaviorNode
     {
-        private const float FleeSpeed = 3f;        // tiles/second
-
         private System.Collections.Generic.List<TilePosition> _fleePath;
 
         public override NodeStatus Execute(AIContext context)
@@ -24,6 +22,10 @@ namespace AmberBackend.AI.Actions
                 Console.WriteLine($"[AI:{context.EntityId}] Reached spawn, resetting");
                 return NodeStatus.Success;
             }
+
+            // Can't flee - let the tree pick something else
+            if (context.FleeSpeed <= 0f)
+                return NodeStatus.Failure;
 
             // Wait for the previous step's animation to finish
             if (!context.StepTimer.IsReady)
@@ -81,7 +83,7 @@ namespace AmberBackend.AI.Actions
         {
             var from = context.CurrentPosition;
             float distance = Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y);
-            float duration = distance / FleeSpeed;
+            float duration = distance / context.FleeSpeed;
 
             if (!AIMove.TryStep(context, to, duration))
                 return false;

@@ -8,7 +8,6 @@ namespace AmberBackend.AI.Actions
     {
         private TilePosition _lastTargetPosition;
         private List<TilePosition> _currentPath;
-        private const float MOVE_SPEED = 2f; // tiles per second
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -23,6 +22,10 @@ namespace AmberBackend.AI.Actions
 
             if (distance <= 1)
                 return NodeStatus.Success;
+
+            // Can't chase - hold position until the target is in range or lost
+            if (context.ChaseSpeed <= 0f)
+                return NodeStatus.Running;
 
             // Wait for the previous step's animation to finish
             if (!context.StepTimer.IsReady)
@@ -86,7 +89,7 @@ namespace AmberBackend.AI.Actions
         private void TriggerMove(AIContext context, TilePosition from, TilePosition to)
         {
             float distance = Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y);
-            float duration = distance / MOVE_SPEED;
+            float duration = distance / context.ChaseSpeed;
 
             if (!AIMove.TryStep(context, to, duration))
             {

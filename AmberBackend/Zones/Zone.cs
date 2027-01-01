@@ -183,7 +183,7 @@ namespace AmberBackend.Zones
         {
             var template = spawn.Template;
 
-            NPCService.SpawnNpc(spawn.EnemyId, spawn.SpawnPosition, spawn.PatrolPath, template.Speed);
+            NPCService.SpawnNpc(spawn.EnemyId, spawn.SpawnPosition, spawn.PatrolPath, template.PatrolSpeed ?? template.Speed);
             MovementService.RegisterEntity(spawn.EnemyId, spawn.SpawnPosition, template.Speed);
 
             CombatService.RegisterEntity(spawn.EnemyId, new PlayerStats
@@ -200,7 +200,7 @@ namespace AmberBackend.Zones
 
             if (template.AIBehavior != AIBehaviorType.Passive)
             {
-                AIService.RegisterEnemy(spawn.EnemyId, spawn.SpawnPosition, template.AIBehavior, spawn.PatrolPath);
+                AIService.RegisterEnemy(spawn.EnemyId, spawn.SpawnPosition, template, spawn.PatrolPath);
                 NPCService.DisableNpc(spawn.EnemyId);
             }
 
@@ -218,7 +218,7 @@ namespace AmberBackend.Zones
 
         private void SpawnNpc(NpcSpawnPoint npc)
         {
-            NPCService.SpawnNpc(npc.NpcId, npc.SpawnPosition, npc.PatrolPath, npc.Speed);
+            NPCService.SpawnNpc(npc.NpcId, npc.SpawnPosition, npc.PatrolPath, npc.PatrolSpeed ?? npc.Speed);
             MovementService.RegisterEntity(npc.NpcId, npc.SpawnPosition, npc.Speed);
             CombatService.RegisterEntity(npc.NpcId);
 
