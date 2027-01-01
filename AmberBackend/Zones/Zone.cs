@@ -329,7 +329,7 @@ namespace AmberBackend.Zones
         {
             // TODO: NPCService needs a way to tick only specific NPCs
             // For now, this will tick all - AI movement will override
-            NPCService.Tick(0.1f);
+            NPCService.Tick();
         }
 
         /// <summary>

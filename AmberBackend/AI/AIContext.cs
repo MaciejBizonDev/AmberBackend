@@ -35,6 +35,7 @@ namespace AmberBackend.AI
         public List<AIAbility> Abilities { get; set; } = new List<AIAbility>();
 
         // Runtime state
+        public StepTimer StepTimer { get; } = new StepTimer(); // Shared by all actions, so switching behavior can't overlap steps
         public float CurrentTime { get; set; } = 0f;
 
         // Helper methods

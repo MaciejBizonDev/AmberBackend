@@ -5,6 +5,7 @@ namespace AmberBackend.AI.Actions
     /// <summary>
     /// The one way AI behaviors should move: asks MovementService (which refuses unwalkable tiles)
     /// and only updates the AI's own position if the move was accepted.
+    /// Check context.StepTimer.IsReady before calling TryStep.
     /// </summary>
     public static class AIMove
     {
@@ -19,6 +20,7 @@ namespace AmberBackend.AI.Actions
             if (moved)
             {
                 context.CurrentPosition = to;
+                context.StepTimer.Start(duration);
             }
 
             return moved;
