@@ -51,6 +51,9 @@ namespace AmberBackend.Zones
 
             Console.WriteLine($"[ZoneTransition] Transitioning {playerId}: {sourceZoneId} -> {destZoneId}");
 
+            // Load before leaving the source zone, so a database error can't leave the player in no zone
+            var regen = _playerService.GetRegen(playerId);
+
             // Save to database with new zone
             _playerService.UpdatePlayerPosition(playerId, portal.DestinationPosition, destZoneId);
 
@@ -65,7 +68,7 @@ namespace AmberBackend.Zones
             }
 
             // Add to destination zone
-            destZone.AddPlayer(playerId, portal.DestinationPosition);
+            destZone.AddPlayer(playerId, portal.DestinationPosition, regen);
             _sessionManager.SetPlayerZone(playerId, destZoneId);
 
             // Send zone change message to client

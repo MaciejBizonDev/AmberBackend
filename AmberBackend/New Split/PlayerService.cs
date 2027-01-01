@@ -1,4 +1,5 @@
-﻿using AmberBackend.Movement;
+﻿using AmberBackend.Combat;
+using AmberBackend.Movement;
 
 /// <summary>
 /// Player service with authentication support.
@@ -26,6 +27,11 @@ public class PlayerService
         return playerData != null
             ? new TilePosition(playerData.LastX, playerData.LastY)
             : new TilePosition(5, -5);
+    }
+
+    public RegenRates GetRegen(string playerId)
+    {
+        return _database.LoadRegen(playerId);
     }
 
     public void UpdatePlayerPosition(string playerId, TilePosition position, string zoneId)

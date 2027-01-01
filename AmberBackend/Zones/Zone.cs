@@ -195,6 +195,7 @@ namespace AmberBackend.Zones
                 MaxMana = 0,
                 Level = 1,
                 AttackPower = template.AttackPower,
+                Regen = new RegenRates(template.HpRegen, template.ManaRegen),
                 IsAttackable = true
             });
 
@@ -226,6 +227,7 @@ namespace AmberBackend.Zones
             if (stats != null)
             {
                 stats.IsAttackable = false;
+                stats.Regen = new RegenRates(npc.HpRegen, npc.ManaRegen);
             }
 
             Console.WriteLine($"[Zone:{ZoneId}] Spawned NPC: {npc.NpcId} ({npc.Role}) at ({npc.SpawnPosition.X}, {npc.SpawnPosition.Y})");
@@ -301,12 +303,12 @@ namespace AmberBackend.Zones
                             UpdateInterest();
                         }
 
-                        // Broadcast player stats every 1 second (10 ticks x 100ms)
+                        // Broadcast changing stats every 1 second (10 ticks x 100ms)
                         _statsBroadcastCounter++;
                         if (_statsBroadcastCounter >= 10)
                         {
                             _statsBroadcastCounter = 0;
-                            BroadcastPlayerStats();
+                            BroadcastStats();
                         }
 
                         await Task.Delay(100, _cts.Token);
@@ -497,7 +499,7 @@ namespace AmberBackend.Zones
         // PLAYERS
         // ============================================================
 
-        public void AddPlayer(string playerId, TilePosition spawnPosition)
+        public void AddPlayer(string playerId, TilePosition spawnPosition, RegenRates regen)
         {
             lock (_interestLock)
             {
@@ -511,7 +513,7 @@ namespace AmberBackend.Zones
             }
 
             MovementService.RegisterEntity(playerId, spawnPosition, speed: 4f);
-            CombatService.RegisterEntity(playerId);
+            CombatService.RegisterEntity(playerId, new PlayerStats { PlayerId = playerId, Regen = regen });
 
             // No zone-wide entity_spawned anymore: other players nearby get it
             // from interest management on the next tick.
@@ -626,22 +628,26 @@ namespace AmberBackend.Zones
 
         public int PlayerCount => _playerIds.Count;
 
-        private void BroadcastPlayerStats()
+        /// <summary>
+        /// Players that aren't at full health and mana, plus everything that regenerated since the
+        /// last broadcast (which includes the moment it reached full).
+        /// </summary>
+        private void BroadcastStats()
         {
             if (_webSocketServer == null) return;
 
-            foreach (var playerId in _playerIds.ToList())
+            var damagedPlayers = _playerIds.ToList().Where(id =>
+                CombatService.GetStats(id) is { } s && (s.Hp < s.MaxHp || s.Mana < s.MaxMana));
+
+            foreach (var entityId in CombatService.TakeRegenerated().Union(damagedPlayers))
             {
-                var stats = CombatService.GetStats(playerId);
+                var stats = CombatService.GetStats(entityId);
                 if (stats == null) continue;
 
-                // Only broadcast if not full HP or full mana (to save bandwidth)
-                if (stats.Hp >= stats.MaxHp && stats.Mana >= stats.MaxMana) continue;
-
-                MovementService.BroadcastAroundEntity(playerId, new
+                MovementService.BroadcastAroundEntity(entityId, new
                 {
                     type = "stats_update",
-                    playerId = playerId,
+                    playerId = entityId,
                     hp = stats.Hp,
                     maxHp = stats.MaxHp,
                     mana = stats.Mana,

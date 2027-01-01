@@ -90,6 +90,13 @@ namespace AmberBackend.Combat
             sourceStats.Mana = Math.Max(0, sourceStats.Mana - ability.ManaCost);
             StartCooldown(sourceId, abilityId, ability.Cooldown);
 
+            if (context.DamageAmount > 0)
+            {
+                sourceStats.EnterCombat();
+                foreach (var affectedId in context.AffectedEntities)
+                    EnterCombat(affectedId);
+            }
+
             // Capture every affected entity's position NOW: if one dies, the zone removes it
             // from MovementService inside OnAbilityResult, and its position would be gone.
             var affectedPositions = new Dictionary<string, TilePosition>();
@@ -231,6 +238,22 @@ namespace AmberBackend.Combat
             Console.WriteLine($"[CombatService] Removed entity {entityId}");
         }
 
+        public void EnterCombat(string entityId)
+        {
+            GetStats(entityId)?.EnterCombat();
+        }
+
+        /// <summary>
+        /// Ids of entities that regenerated since the last call.
+        /// </summary>
+        public List<string> TakeRegenerated()
+        {
+            var regenerated = _entityStats.Where(e => e.Value.HasRegenerated).Select(e => e.Key).ToList();
+            foreach (var entityId in regenerated)
+                _entityStats[entityId].HasRegenerated = false;
+            return regenerated;
+        }
+
         private AbilityDefinition GetAbilityDefinition(string abilityId)
         {
             return abilityId switch
@@ -248,19 +271,7 @@ namespace AmberBackend.Combat
             {
                 if (stats.IsDead) continue;
 
-                // HP regen: 1% of max HP per second
-                int hpRegen = Math.Max(1, (int)(stats.MaxHp * 0.01f * deltaSeconds));
-                if (stats.Hp < stats.MaxHp)
-                {
-                    stats.Hp = Math.Min(stats.MaxHp, stats.Hp + hpRegen);
-                }
-
-                // Mana regen: 5% of max mana per second
-                int manaRegen = Math.Max(1, (int)(stats.MaxMana * 0.05f * deltaSeconds));
-                if (stats.Mana < stats.MaxMana)
-                {
-                    stats.Mana = Math.Min(stats.MaxMana, stats.Mana + manaRegen);
-                }
+                stats.Regenerate(deltaSeconds);
             }
         }
     }

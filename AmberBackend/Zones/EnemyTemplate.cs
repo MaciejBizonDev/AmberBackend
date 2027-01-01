@@ -19,6 +19,10 @@ namespace AmberBackend.Zones
         public float? ChaseSpeed { get; set; }
         public float? FleeSpeed { get; set; }
 
+        // Percent of the maximum per second. 0 = no regeneration.
+        public float HpRegen { get; set; }
+        public float ManaRegen { get; set; }
+
         public AIBehaviorType AIBehavior { get; set; }
         public float RespawnTime { get; set; }
         public int AggroRange { get; set; }

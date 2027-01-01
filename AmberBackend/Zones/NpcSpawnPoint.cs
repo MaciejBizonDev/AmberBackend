@@ -16,6 +16,8 @@ namespace AmberBackend.Zones
         public List<TilePosition> PatrolPath { get; set; } = new List<TilePosition>();
         public float Speed { get; set; } = 0f;
         public float? PatrolSpeed { get; set; }  // null = use Speed
+        public float HpRegen { get; set; }       // percent of the maximum per second, 0 = none
+        public float ManaRegen { get; set; }
     }
 
     public enum NpcRole
