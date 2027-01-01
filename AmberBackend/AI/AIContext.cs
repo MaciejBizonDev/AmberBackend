@@ -15,6 +15,13 @@ namespace AmberBackend.AI
         // Target info
         public string TargetPlayerId { get; set; }
         public TilePosition TargetPosition { get; set; }
+        public bool HasTarget => !string.IsNullOrEmpty(TargetPlayerId) && TargetPosition != null;
+
+        // Combat state (see ResetCombat)
+        public TilePosition EngagedAt { get; set; }   // where the current fight started, null = not fighting
+        public bool EndCombat { get; set; }           // set to give up on the current target
+        public bool IsReturning { get; set; }         // walking back to EngagedAt, ignores players
+        public Dictionary<string, float> UnreachableUntil { get; } = new Dictionary<string, float>(); // player id -> when to check again
 
         // Services
         public MovementService MovementService { get; set; }

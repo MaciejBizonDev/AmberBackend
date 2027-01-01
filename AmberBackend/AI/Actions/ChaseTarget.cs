@@ -8,8 +8,6 @@ namespace AmberBackend.AI.Actions
     {
         private TilePosition _lastTargetPosition;
         private List<TilePosition> _currentPath;
-        private const float PathRetryDelay = 1f;
-        private float _retryPathTime = 0f;
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -29,10 +27,6 @@ namespace AmberBackend.AI.Actions
             if (context.ChaseSpeed <= 0f)
                 return NodeStatus.Running;
 
-            // No path last time: searching is expensive, so do something else for a moment
-            if (context.CurrentTime < _retryPathTime)
-                return NodeStatus.Failure;
-
             // Wait for the previous step's animation to finish
             if (!context.StepTimer.IsReady)
                 return NodeStatus.Running;
@@ -46,19 +40,15 @@ namespace AmberBackend.AI.Actions
 
             if (needsRepath)
             {
-                _currentPath = context.Pathfinder.FindPath(
-                    context.CurrentPosition,
-                    context.TargetPosition,
-                    context.MovementService.GetWalkability()
-                );
+                _currentPath = AIMove.FindChasePath(context, context.TargetPosition);
 
                 _lastTargetPosition = new TilePosition(context.TargetPosition.X, context.TargetPosition.Y);
 
                 if (_currentPath == null || _currentPath.Count == 0)
                 {
                     Console.WriteLine($"[AI:{context.EntityId}] Cannot find path to {context.TargetPlayerId}");
-                    _retryPathTime = context.CurrentTime + PathRetryDelay;
-                    return NodeStatus.Failure;
+                    context.EndCombat = true;   // ResetCombat takes over next tick
+                    return NodeStatus.Running;
                 }
 
                 if (_currentPath.Count > 0 &&

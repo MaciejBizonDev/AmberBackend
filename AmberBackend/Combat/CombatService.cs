@@ -201,6 +201,29 @@ namespace AmberBackend.Combat
             return DateTime.UtcNow < expiresAt;
         }
 
+        /// <summary>
+        /// Full health and mana, no cooldowns. Tells nearby players about it.
+        /// </summary>
+        public void RestoreEntity(string entityId)
+        {
+            if (!_entityStats.TryGetValue(entityId, out var stats))
+                return;
+
+            stats.Hp = stats.MaxHp;
+            stats.Mana = stats.MaxMana;
+            _cooldowns[entityId].Clear();
+
+            _movementService.BroadcastAroundEntity(entityId, new StatsUpdateMessage
+            {
+                playerId = entityId,
+                hp = stats.Hp,
+                maxHp = stats.MaxHp,
+                mana = stats.Mana,
+                maxMana = stats.MaxMana,
+                level = stats.Level
+            });
+        }
+
         public void RemoveEntity(string entityId)
         {
             _entityStats.Remove(entityId);

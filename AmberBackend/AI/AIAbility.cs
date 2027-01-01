@@ -25,6 +25,11 @@ namespace AmberBackend.AI
             return currentTime >= LastUsedTime + Definition.Cooldown;
         }
 
+        public void ResetCooldown()
+        {
+            LastUsedTime = -999f;
+        }
+
         /// <summary>
         /// Mark ability as used.
         /// </summary>

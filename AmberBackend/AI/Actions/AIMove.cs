@@ -26,6 +26,17 @@ namespace AmberBackend.AI.Actions
             return moved;
         }
 
+        // Enough to walk around obstacles within chase range. Without a limit, looking for a
+        // player who can't be reached would search the whole zone.
+        private const int MaxChaseSearchTiles = 1000;
+
+        /// <summary>Path from the entity to a target it wants to fight. Empty if it can't be reached.</summary>
+        public static System.Collections.Generic.List<TilePosition> FindChasePath(AIContext context, TilePosition target)
+        {
+            return context.Pathfinder.FindPath(
+                context.CurrentPosition, target, context.MovementService.GetWalkability(), MaxChaseSearchTiles);
+        }
+
         public static bool IsWalkable(AIContext context, TilePosition pos)
         {
             return context.MovementService.GetWalkability().IsWalkable(pos);
