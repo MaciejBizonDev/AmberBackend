@@ -93,6 +93,10 @@ namespace AmberBackend.AI
                 try
                 {
                     controller.Tick(deltaTime);
+
+                    // Being chased counts as combat, even before the first hit
+                    if (controller.Context.IsFighting)
+                        _combatService.EnterCombat(controller.Context.TargetPlayerId);
                 }
                 catch (Exception ex)
                 {

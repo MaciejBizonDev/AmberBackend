@@ -144,7 +144,7 @@ public class MessageHandlerService
             zoneId = zone.ZoneId;   // world regions (test_zone, west_zone) resolve to "overworld"
 
             var spawnPos = new TilePosition(playerData.LastX, playerData.LastY);
-            zone.AddPlayer(playerId, spawnPos);
+            zone.AddPlayer(playerId, spawnPos, _playerService.GetRegen(playerId));
             _sessionManager.SetPlayerZone(playerId, zoneId);
 
             // Get walkability data

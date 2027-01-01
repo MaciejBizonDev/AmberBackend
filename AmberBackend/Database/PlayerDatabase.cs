@@ -1,4 +1,5 @@
-﻿using Npgsql;
+﻿using AmberBackend.Combat;
+using Npgsql;
 using System;
 
 /// <summary>
@@ -173,6 +174,31 @@ public class PlayerDatabase
         }
 
         return null;
+    }
+
+    public RegenRates LoadRegen(string playerId)
+    {
+        using var connection = new NpgsqlConnection(_connectionString);
+        connection.Open();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+        SELECT hp_regen_in_combat, hp_regen_out_of_combat, mana_regen_in_combat, mana_regen_out_of_combat
+        FROM Players
+        WHERE PlayerId = @playerId";
+        command.Parameters.AddWithValue("playerId", playerId);
+
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return new RegenRates();
+
+        return new RegenRates
+        {
+            HpInCombat = reader.GetFloat(0),
+            HpOutOfCombat = reader.GetFloat(1),
+            ManaInCombat = reader.GetFloat(2),
+            ManaOutOfCombat = reader.GetFloat(3)
+        };
     }
 
     public int CleanupOldPlayers(int daysInactive = 30)

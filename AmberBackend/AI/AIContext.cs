@@ -22,6 +22,7 @@ namespace AmberBackend.AI
         public bool HasFled { get; set; }             // already fled in this fight
         public bool EndCombat { get; set; }           // set to give up on the current target
         public bool IsReturning { get; set; }         // walking back to EngagedAt, ignores players
+        public bool IsFighting => EngagedAt != null && HasTarget && !IsReturning;
         public Dictionary<string, float> UnreachableUntil { get; } = new Dictionary<string, float>(); // player id -> when to check again
 
         // Services
