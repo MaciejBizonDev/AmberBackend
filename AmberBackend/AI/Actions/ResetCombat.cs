@@ -5,19 +5,22 @@ using System.Collections.Generic;
 namespace AmberBackend.AI.Actions
 {
     /// <summary>
-    /// Ends a fight: when the target is lost, or something set context.EndCombat, walk back to
+    /// Ends a fight: when the target is lost, the enemy was led too far away, or something set
+    /// context.EndCombat, walk back to
     /// where the fight started, immune and ignoring players, then restore health, mana and cooldowns.
     /// Must be the first child of a fighting enemy's tree. Fails when there is nothing to reset.
     /// </summary>
     public class ResetCombat : BehaviorNode
     {
+        private const int MaxDistanceFromStart = 20;   // tiles an enemy can be led away from where the fight started
+
         private List<TilePosition> _path;
 
         public override NodeStatus Execute(AIContext context)
         {
             if (!context.IsReturning)
             {
-                if (context.HasTarget && !context.EndCombat)
+                if (context.HasTarget && !context.EndCombat && !IsTooFarFromStart(context))
                 {
                     context.EngagedAt ??= context.CurrentPosition;
                     return NodeStatus.Failure;
@@ -41,6 +44,13 @@ namespace AmberBackend.AI.Actions
             }
 
             return NodeStatus.Running;
+        }
+
+        private static bool IsTooFarFromStart(AIContext context)
+        {
+            return context.EngagedAt != null && Math.Max(
+                Math.Abs(context.CurrentPosition.X - context.EngagedAt.X),
+                Math.Abs(context.CurrentPosition.Y - context.EngagedAt.Y)) > MaxDistanceFromStart;
         }
 
         private void StartReturning(AIContext context)
@@ -86,6 +96,7 @@ namespace AmberBackend.AI.Actions
 
             SetAttackable(context, true);
             context.EngagedAt = null;
+            context.HasFled = false;
             context.IsReturning = false;
             Console.WriteLine($"[AI:{context.EntityId}] Combat reset");
         }

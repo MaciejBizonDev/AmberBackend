@@ -80,7 +80,7 @@ namespace AmberBackend.AI
                     Math.Abs(Context.TargetPosition.Y - Context.CurrentPosition.Y)
                 );
 
-                int chaseRange = Context.AggroRange * 2;
+                int chaseRange = Context.ChaseRange;
                 if (distance > chaseRange)
                 {
                     Console.WriteLine($"[AI:{EntityId}] Lost target {Context.TargetPlayerId} (too far: {distance} > {chaseRange})");

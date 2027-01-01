@@ -20,7 +20,6 @@ namespace AmberBackend.AI.Actions
                 if (_fleePath == null)
                     return NodeStatus.Success;
 
-                context.EndCombat = true;
                 context.TargetPlayerId = null;
                 context.TargetPosition = null;
                 _fleePath = null;
