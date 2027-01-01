@@ -15,6 +15,7 @@ namespace AmberBackend.Zones
         public NpcRole Role { get; set; } = NpcRole.Neutral;
         public List<TilePosition> PatrolPath { get; set; } = new List<TilePosition>();
         public float Speed { get; set; } = 0f;
+        public float? PatrolSpeed { get; set; }  // null = use Speed
     }
 
     public enum NpcRole
