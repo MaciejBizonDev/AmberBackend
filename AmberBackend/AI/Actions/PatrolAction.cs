@@ -17,7 +17,6 @@ namespace AmberBackend.AI.Actions
         private List<TilePosition> _patrolPath;
         private int _currentWaypointIndex = 0;
         private float _waitTimer = 0f;
-        private float _moveCooldown = 0f;
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -39,11 +38,8 @@ namespace AmberBackend.AI.Actions
             }
 
             // Wait for the previous step's animation to finish
-            if (_moveCooldown > 0f)
-            {
-                _moveCooldown -= TickSeconds;
+            if (!context.StepTimer.IsReady)
                 return NodeStatus.Running;
-            }
 
             var targetWaypoint = _patrolPath[_currentWaypointIndex];
 
@@ -90,16 +86,10 @@ namespace AmberBackend.AI.Actions
             var second = xFirst ? stepY : stepX;
 
             if (first != null && AIMove.TryStep(context, first, StepDuration))
-            {
-                _moveCooldown = StepDuration;
                 return true;
-            }
 
             if (second != null && AIMove.TryStep(context, second, StepDuration))
-            {
-                _moveCooldown = StepDuration;
                 return true;
-            }
 
             return false;
         }
@@ -107,7 +97,6 @@ namespace AmberBackend.AI.Actions
         public override void Reset()
         {
             _waitTimer = 0f;
-            _moveCooldown = 0f;
         }
     }
 }

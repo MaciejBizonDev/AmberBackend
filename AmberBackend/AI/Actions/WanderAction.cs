@@ -14,7 +14,6 @@ namespace AmberBackend.AI.Actions
 
         private TilePosition _wanderTarget;
         private float _idleTimer = 0f;
-        private float _moveCooldown = 0f;
         private readonly Random _random = new Random();
 
         public override NodeStatus Execute(AIContext context)
@@ -27,11 +26,8 @@ namespace AmberBackend.AI.Actions
             }
 
             // Wait for the previous step's animation to finish
-            if (_moveCooldown > 0f)
-            {
-                _moveCooldown -= TickSeconds;
+            if (!context.StepTimer.IsReady)
                 return NodeStatus.Running;
-            }
 
             // Pick a walkable random target near spawn
             if (_wanderTarget == null)
@@ -106,16 +102,10 @@ namespace AmberBackend.AI.Actions
             var second = xFirst ? stepY : stepX;
 
             if (first != null && AIMove.TryStep(context, first, StepDuration))
-            {
-                _moveCooldown = StepDuration;
                 return true;
-            }
 
             if (second != null && AIMove.TryStep(context, second, StepDuration))
-            {
-                _moveCooldown = StepDuration;
                 return true;
-            }
 
             return false;
         }
@@ -124,7 +114,6 @@ namespace AmberBackend.AI.Actions
         {
             _wanderTarget = null;
             _idleTimer = 0f;
-            _moveCooldown = 0f;
         }
     }
 }

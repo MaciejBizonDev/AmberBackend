@@ -8,7 +8,6 @@ namespace AmberBackend.AI.Actions
     {
         private TilePosition _lastTargetPosition;
         private List<TilePosition> _currentPath;
-        private DateTime _nextMoveTime = DateTime.MinValue;
         private const float MOVE_SPEED = 2f; // tiles per second
 
         public override NodeStatus Execute(AIContext context)
@@ -25,8 +24,8 @@ namespace AmberBackend.AI.Actions
             if (distance <= 1)
                 return NodeStatus.Success;
 
-            // Respect movement speed
-            if (DateTime.UtcNow < _nextMoveTime)
+            // Wait for the previous step's animation to finish
+            if (!context.StepTimer.IsReady)
                 return NodeStatus.Running;
 
             // Re-path if target moved or no path exists
@@ -77,28 +76,24 @@ namespace AmberBackend.AI.Actions
                 return NodeStatus.Running;
             }
 
-            // Trigger movement + set cooldown
+            // Trigger movement
             TriggerMove(context, context.CurrentPosition, nextCell);
-            _currentPath.RemoveAt(0);
-            _nextMoveTime = DateTime.UtcNow.AddSeconds(1.0 / MOVE_SPEED);
+            _currentPath?.RemoveAt(0);
 
             return NodeStatus.Running;
         }
 
         private void TriggerMove(AIContext context, TilePosition from, TilePosition to)
         {
-            float speed = 2f;
             float distance = Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y);
-            float duration = distance / speed;
+            float duration = distance / MOVE_SPEED;
 
-            bool moved = context.MovementService.BroadcastNpcMovement(context.EntityId, from, to, duration);
-            if (!moved)
+            if (!AIMove.TryStep(context, to, duration))
             {
                 _currentPath = null;   // blocked: recalculate the path next tick
                 return;
             }
 
-            context.CurrentPosition = to;
             Console.WriteLine($"[AI:{context.EntityId}] Moving to chase: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
         }
 
@@ -106,7 +101,6 @@ namespace AmberBackend.AI.Actions
         {
             _currentPath = null;
             _lastTargetPosition = null;
-            // Don't reset _nextMoveTime - it should persist across resets
         }
     }
 }

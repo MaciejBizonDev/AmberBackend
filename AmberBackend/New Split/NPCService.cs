@@ -47,7 +47,7 @@ public class NPCService
         Console.WriteLine($"[NPCService] Enabled patrol for {npcId}");
     }
 
-    public void Tick(float deltaTime)
+    public void Tick()
     {
         foreach (var kvp in _npcs)
         {
@@ -62,11 +62,10 @@ public class NPCService
             if (npc.PatrolPath == null || npc.PatrolPath.Count == 0)
                 continue;
 
-            npc.MoveTimer += deltaTime;
-            if (npc.MoveTimer < 1f / npc.Speed)
+            if (npc.Speed <= 0f || !npc.StepTimer.IsReady)
                 continue;
 
-            npc.MoveTimer = 0f;
+            npc.StepTimer.Start(1f / npc.Speed);
 
             var currentWaypoint = npc.PatrolPath[npc.CurrentPathIndex];
 
@@ -121,6 +120,6 @@ public class NPCService
         public List<TilePosition> PatrolPath { get; set; }
         public int CurrentPathIndex { get; set; }
         public float Speed { get; set; }
-        public float MoveTimer { get; set; }
+        public StepTimer StepTimer { get; } = new StepTimer();
     }
 }

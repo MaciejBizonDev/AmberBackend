@@ -9,10 +9,8 @@ namespace AmberBackend.AI.Actions
     public class FleeToSpawn : BehaviorNode
     {
         private const float FleeSpeed = 3f;        // tiles/second
-        private const float TickSeconds = 0.1f;    // AI tick interval
 
         private System.Collections.Generic.List<TilePosition> _fleePath;
-        private float _moveCooldown = 0f;
 
         public override NodeStatus Execute(AIContext context)
         {
@@ -28,11 +26,8 @@ namespace AmberBackend.AI.Actions
             }
 
             // Wait for the previous step's animation to finish
-            if (_moveCooldown > 0f)
-            {
-                _moveCooldown -= TickSeconds;
+            if (!context.StepTimer.IsReady)
                 return NodeStatus.Running;
-            }
 
             // Calculate path to SPAWN (was wrongly pathing to the target player)
             if (_fleePath == null || _fleePath.Count == 0)
@@ -91,7 +86,6 @@ namespace AmberBackend.AI.Actions
             if (!AIMove.TryStep(context, to, duration))
                 return false;
 
-            _moveCooldown = duration;
             Console.WriteLine($"[AI:{context.EntityId}] Fleeing to spawn: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
             return true;
         }
@@ -99,7 +93,6 @@ namespace AmberBackend.AI.Actions
         public override void Reset()
         {
             _fleePath = null;
-            _moveCooldown = 0f;
         }
     }
 }
