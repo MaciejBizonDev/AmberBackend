@@ -29,6 +29,9 @@ namespace AmberBackend.AI
         public int AggroRange { get; set; } = 5;
         public int AttackRange { get; set; } = 1;
         public float FleeHealthThreshold { get; set; } = 0.2f;
+        public float PatrolSpeed { get; set; }   // tiles/second, also used for wandering; 0 = doesn't move
+        public float ChaseSpeed { get; set; }
+        public float FleeSpeed { get; set; }
         public List<TilePosition> PatrolPath { get; set; } // NEW
 
         // Abilities

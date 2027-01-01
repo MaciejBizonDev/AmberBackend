@@ -9,7 +9,6 @@ namespace AmberBackend.AI.Actions
     public class WanderAction : BehaviorNode
     {
         private const int MaxWanderDistance = 3;
-        private const float StepDuration = 0.5f;   // 2 tiles/second, matches the client animation
         private const float TickSeconds = 0.1f;    // AI tick interval
 
         private TilePosition _wanderTarget;
@@ -18,6 +17,10 @@ namespace AmberBackend.AI.Actions
 
         public override NodeStatus Execute(AIContext context)
         {
+            // Can't move - just idle
+            if (context.PatrolSpeed <= 0f)
+                return NodeStatus.Success;
+
             // Idle for a bit
             if (_idleTimer > 0f)
             {
@@ -98,13 +101,14 @@ namespace AmberBackend.AI.Actions
             var stepX = dx != 0 ? new TilePosition(context.CurrentPosition.X + dx, context.CurrentPosition.Y) : null;
             var stepY = dy != 0 ? new TilePosition(context.CurrentPosition.X, context.CurrentPosition.Y + dy) : null;
 
+            float stepDuration = 1f / context.PatrolSpeed;
             var first = xFirst ? stepX : stepY;
             var second = xFirst ? stepY : stepX;
 
-            if (first != null && AIMove.TryStep(context, first, StepDuration))
+            if (first != null && AIMove.TryStep(context, first, stepDuration))
                 return true;
 
-            if (second != null && AIMove.TryStep(context, second, StepDuration))
+            if (second != null && AIMove.TryStep(context, second, stepDuration))
                 return true;
 
             return false;

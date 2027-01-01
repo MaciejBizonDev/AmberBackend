@@ -28,7 +28,7 @@ namespace AmberBackend.Database
             conn.Open();
 
             using var cmd = new NpgsqlCommand(
-                "SELECT template_id, display_name, max_hp, attack_power, speed, ai_behavior, respawn_time, aggro_range, model_id FROM enemy_templates",
+                "SELECT template_id, display_name, max_hp, attack_power, speed, ai_behavior, respawn_time, aggro_range, model_id, patrol_speed, chase_speed, flee_speed FROM enemy_templates",
                 conn);
             using var reader = cmd.ExecuteReader();
 
@@ -44,7 +44,10 @@ namespace AmberBackend.Database
                     AIBehavior = Enum.Parse<AIBehaviorType>(reader.GetString(5)),
                     RespawnTime = reader.GetFloat(6),
                     AggroRange = reader.GetInt32(7),
-                    ModelId = reader.IsDBNull(8) ? null : reader.GetString(8)
+                    ModelId = reader.IsDBNull(8) ? null : reader.GetString(8),
+                    PatrolSpeed = reader.IsDBNull(9) ? null : reader.GetFloat(9),
+                    ChaseSpeed = reader.IsDBNull(10) ? null : reader.GetFloat(10),
+                    FleeSpeed = reader.IsDBNull(11) ? null : reader.GetFloat(11)
                 };
                 templates[template.TemplateId] = template;
             }
