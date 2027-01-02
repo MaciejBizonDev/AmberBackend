@@ -39,7 +39,7 @@ public class Program
         var enemyRepository = new EnemyRepository(connectionString);
         var zoneRepository = new ZoneRepository(connectionString);
         var abilityRepository = new AbilityRepository(connectionString);
-        var zoneManager = new ZoneManager(pathfinder, enemyRepository, zoneRepository, spatialGrid);
+        var zoneManager = new ZoneManager(pathfinder, enemyRepository, zoneRepository, spatialGrid, abilityRepository.LoadDefinitions());
         var zoneTransitionService = new ZoneTransitionService(zoneManager, sessionManager, playerService);
 
         var messageHandler = new MessageHandlerService(

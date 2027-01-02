@@ -191,12 +191,12 @@ namespace AmberBackend.AI
             {
                 case AIBehaviorType.MeleeAggressive:
                 case AIBehaviorType.MeleeCowardly:
-                    context.Abilities.Add(new AIAbility("basic_attack", AbilityDefinition.BasicAttack));
-                    context.Abilities.Add(new AIAbility("power_strike", AbilityDefinition.PowerStrike));
+                    AddAbility(context, "basic_attack");
+                    AddAbility(context, "power_strike");
                     break;
 
                 case AIBehaviorType.RangedKiter:
-                    context.Abilities.Add(new AIAbility("basic_attack", AbilityDefinition.BasicAttack));
+                    AddAbility(context, "basic_attack");
                     break;
 
                 case AIBehaviorType.Merchant:
@@ -207,6 +207,17 @@ namespace AmberBackend.AI
                     // No combat abilities
                     break;
             }
+        }
+
+        private void AddAbility(AIContext context, string abilityId)
+        {
+            var ability = _combatService.GetAbility(abilityId);
+            if (ability == null)
+            {
+                Console.WriteLine($"[AIService:{_zoneId}] WARNING: {context.EntityId} has unknown ability '{abilityId}', skipping");
+                return;
+            }
+            context.Abilities.Add(new AIAbility(abilityId, ability));
         }
 
         private BehaviorNode CreateBehaviorTree(AIBehaviorType behaviorType)

@@ -100,6 +100,28 @@ namespace AmberBackend.Zones
         }
 
         /// <summary>
+        /// True if no unwalkable tile lies on the straight line between two tiles.
+        /// Gives the same answer in both directions.
+        /// </summary>
+        public bool HasLineOfSight(TilePosition a, TilePosition b)
+        {
+            // Always walk the line from the same end, rounding could differ otherwise
+            if (a.X > b.X || (a.X == b.X && a.Y > b.Y))
+                (a, b) = (b, a);
+
+            int dx = b.X - a.X, dy = b.Y - a.Y;
+            int steps = System.Math.Max(dx, System.Math.Abs(dy));
+            for (int i = 1; i < steps; i++)
+            {
+                int x = a.X + (int)System.Math.Floor((double)dx * i / steps + 0.5);
+                int y = a.Y + (int)System.Math.Floor((double)dy * i / steps + 0.5);
+                if (!IsWalkable(new TilePosition(x, y)))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// Walkable tiles to send to the client (all regions, minus obstacles).
         /// </summary>
         public WalkabilityData GetWalkabilityData()

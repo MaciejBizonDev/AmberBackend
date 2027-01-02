@@ -1,5 +1,4 @@
-﻿using AmberBackend.Combat.Steps;
-using AmberBackend.Movement;
+﻿using AmberBackend.Movement;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,6 +10,12 @@ namespace AmberBackend.Combat
         private readonly Dictionary<string, PlayerStats> _entityStats = new();
         private readonly Dictionary<string, Dictionary<string, DateTime>> _cooldowns = new();
         private readonly MovementService _movementService;
+        private readonly IReadOnlyDictionary<string, AbilityDefinition> _abilities;
+
+        // Abilities waiting for a cast time or projectile. Players use abilities from their
+        // connection's thread, enemies from the zone loop, hence the lock.
+        private readonly List<AbilityCast> _runningCasts = new();
+        private readonly object _abilityLock = new();
 
         private WebSocketServer _webSocketServer;
         private string _zoneId;
@@ -19,8 +24,9 @@ namespace AmberBackend.Combat
         public event Action<StatsUpdateMessage> OnStatsUpdate;
         public event Action<CooldownMessage> OnCooldownStart;
 
-        public CombatService(MovementService movementService)
+        public CombatService(MovementService movementService, IReadOnlyDictionary<string, AbilityDefinition> abilities)
         {
+            _abilities = abilities;
             _movementService = movementService;
         }
 
@@ -43,134 +49,248 @@ namespace AmberBackend.Combat
             return _entityStats.TryGetValue(entityId, out var stats) ? stats : null;
         }
 
-        public void UseAbility(string sourceId, string abilityId, string targetId, TilePosition sourcePos, TilePosition targetPos)
+        /// <summary>
+        /// Start using an ability. Returns false if that isn't possible right now.
+        /// Abilities with a cast time or projectile finish later, in TickAbilities.
+        /// </summary>
+        public bool UseAbility(string sourceId, string abilityId, string targetId)
         {
-            // Authoritative: use current positions from MovementService, not what caller claims
-            var actualSourcePos = _movementService.GetEntityPosition(sourceId);
-            var actualTargetPos = _movementService.GetEntityPosition(targetId);
-
-            if (actualSourcePos == null || actualTargetPos == null)
-                return;
-
-            sourcePos = actualSourcePos;
-            targetPos = actualTargetPos;
-
-            var ability = GetAbilityDefinition(abilityId);
-            if (ability == null)
+            lock (_abilityLock)
             {
-                Console.WriteLine($"[Combat] Unknown ability: {abilityId}");
-                return;
-            }
-
-            if (!_entityStats.TryGetValue(sourceId, out var sourceStats))
-                return;
-
-            if (IsOnCooldown(sourceId, abilityId))
-                return;
-
-            if (sourceStats.Mana < ability.ManaCost)
-                return;
-
-            var context = new AbilityContext
-            {
-                SourceId = sourceId,
-                TargetId = targetId,
-                SourcePosition = sourcePos,
-                TargetPosition = targetPos,
-                SourceStats = sourceStats
-            };
-
-            foreach (var step in ability.Steps)
-            {
-                bool continueExecution = step.Execute(context, this);
-                if (!continueExecution)
-                    return;
-            }
-
-            sourceStats.Mana = Math.Max(0, sourceStats.Mana - ability.ManaCost);
-            StartCooldown(sourceId, abilityId, ability.Cooldown);
-
-            if (context.DamageAmount > 0)
-            {
-                sourceStats.EnterCombat();
-                foreach (var affectedId in context.AffectedEntities)
-                    EnterCombat(affectedId);
-            }
-
-            // Capture every affected entity's position NOW: if one dies, the zone removes it
-            // from MovementService inside OnAbilityResult, and its position would be gone.
-            var affectedPositions = new Dictionary<string, TilePosition>();
-            foreach (var affectedId in context.AffectedEntities)
-            {
-                affectedPositions[affectedId] = _movementService.GetEntityPosition(affectedId) ?? targetPos;
-            }
-
-            // Broadcast results to players near each affected entity
-            foreach (var affectedId in context.AffectedEntities)
-            {
-                var targetStats = GetStats(affectedId);
-                if (targetStats == null)
-                    continue;
-
-                var result = new AbilityResultMessage
+                var ability = GetAbility(abilityId);
+                if (ability == null)
                 {
-                    sourceId = sourceId,
-                    targetId = affectedId,
-                    abilityId = abilityId,
-                    damage = context.DamageAmount,
-                    healing = context.HealAmount,
-                    newTargetHp = targetStats.Hp,
-                    newTargetMaxHp = targetStats.MaxHp,
-                    wasKilled = targetStats.IsDead,
-                    resultType = "hit"
+                    Console.WriteLine($"[Combat] Unknown ability: {abilityId}");
+                    return false;
+                }
+
+                // Always the server's own positions, never what the caller claims
+                var sourcePosition = _movementService.GetEntityPosition(sourceId);
+                var targetPosition = _movementService.GetEntityPosition(targetId);
+                var sourceStats = GetStats(sourceId);
+                var targetStats = GetStats(targetId);
+
+                if (sourcePosition == null || targetPosition == null || sourceStats == null || targetStats == null)
+                    return false;
+
+                if (sourceStats.IsDead || IsCasting(sourceId) || IsOnCooldown(sourceId, abilityId) || sourceStats.Mana < ability.ManaCost)
+                    return false;
+
+                var conditionContext = new ConditionContext
+                {
+                    Source = sourceStats,
+                    Target = targetStats,
+                    Distance = Distance(sourceId, targetId)
                 };
+                if (!ability.Conditions.All(c => c.IsMet(conditionContext)))
+                    return false;
 
-                OnAbilityResult?.Invoke(result);
-
-                _movementService.BroadcastAround(affectedPositions[affectedId], result);
-
-                var outcome = targetStats.IsDead ? " [KILLED]" : "";
-                Console.WriteLine($"[Combat] {sourceId} -> {affectedId}: {abilityId} {context.DamageAmount}dmg (HP {targetStats.Hp}/{targetStats.MaxHp}){outcome}");
-            }
-
-            // Broadcast stats updates to players near each affected entity
-            foreach (var affectedId in context.AffectedEntities)
-            {
-                var targetStats = GetStats(affectedId);
-                if (targetStats == null)
-                    continue; // died and was removed - entity_died covers it
-
-                _movementService.BroadcastAround(affectedPositions[affectedId], new StatsUpdateMessage
+                return RunSteps(new AbilityCast
                 {
-                    playerId = affectedId,
-                    hp = targetStats.Hp,
-                    maxHp = targetStats.MaxHp,
-                    mana = targetStats.Mana,
-                    maxMana = targetStats.MaxMana,
-                    level = targetStats.Level
+                    Ability = ability,
+                    SourceId = sourceId,
+                    SourceStats = sourceStats,
+                    TargetId = targetId,
+                    TargetStats = targetStats,
+                    StartPosition = sourcePosition,
+                    TargetPosition = targetPosition
                 });
             }
         }
 
-        public List<string> GetEntitiesAtCells(List<TilePosition> cells)
+        /// <summary>
+        /// Continue abilities whose cast time or projectile flight is over, and cancel interrupted casts.
+        /// </summary>
+        public void TickAbilities()
         {
-            var entities = new List<string>();
-
-            foreach (var cell in cells)
+            lock (_abilityLock)
             {
-                foreach (var kvp in _entityStats)
+                foreach (var cast in _runningCasts.ToList())
                 {
-                    var entityId = kvp.Key;
-                    var pos = _movementService.GetEntityPosition(entityId);
-
-                    if (pos != null && pos.X == cell.X && pos.Y == cell.Y)
+                    if (cast.IsCasting && IsInterrupted(cast))
                     {
-                        entities.Add(entityId);
+                        Cancel(cast);
+                        continue;
+                    }
+
+                    if (DateTime.UtcNow < cast.ResumeAt)
+                        continue;
+
+                    if (cast.IsCasting && !CanFinishCast(cast))
+                    {
+                        Cancel(cast);
+                        continue;
+                    }
+
+                    _runningCasts.Remove(cast);
+                    cast.IsCasting = false;
+                    try
+                    {
+                        RunSteps(cast);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[Combat] Error running {cast.Ability.AbilityId} of {cast.SourceId}: {ex.Message}");
                     }
                 }
             }
+        }
 
-            return entities;
+        public bool IsCasting(string entityId)
+        {
+            lock (_abilityLock)
+            {
+                return _runningCasts.Any(c => c.IsCasting && c.SourceId == entityId);
+            }
+        }
+
+        private bool RunSteps(AbilityCast cast)
+        {
+            while (cast.NextStep < cast.Ability.Steps.Count)
+            {
+                cast.TargetPosition = _movementService.GetEntityPosition(cast.TargetId) ?? cast.TargetPosition;
+
+                var step = cast.Ability.Steps[cast.NextStep++];
+                if (step.SpendsCost && !cast.CostSpent)
+                {
+                    cast.CostSpent = true;
+                    cast.SourceStats.Mana = Math.Max(0, cast.SourceStats.Mana - cast.Ability.ManaCost);
+                    StartCooldown(cast.SourceId, cast.Ability.AbilityId, cast.Ability.Cooldown);
+                }
+
+                if (!step.Execute(cast, this))
+                    return false;
+
+                if (cast.ResumeAt > DateTime.UtcNow)
+                {
+                    _runningCasts.Add(cast);
+                    return true;
+                }
+                cast.IsCasting = false;
+            }
+            return true;
+        }
+
+        private bool IsInterrupted(AbilityCast cast)
+        {
+            return cast.SourceStats.IsDead
+                || !ReferenceEquals(GetStats(cast.SourceId), cast.SourceStats)
+                || _movementService.GetEntityPosition(cast.SourceId) != cast.StartPosition;
+        }
+
+        private bool CanFinishCast(AbilityCast cast)
+        {
+            return cast.SourceStats.Mana >= cast.Ability.ManaCost
+                && cast.Ability.Steps.Take(cast.NextStep).OfType<SelectTargetStep>().All(s => s.IsValid(cast, this));
+        }
+
+        private void Cancel(AbilityCast cast)
+        {
+            _runningCasts.Remove(cast);
+            _movementService.BroadcastAround(cast.StartPosition, new AbilityCastCancelledMessage
+            {
+                sourceId = cast.SourceId,
+                abilityId = cast.Ability.AbilityId
+            });
+        }
+
+        // ============================================================
+        // Used by ability steps
+        // ============================================================
+
+        public bool IsEligible(TargetFilter filter, PlayerStats source, string targetId)
+        {
+            var target = GetStats(targetId);
+            if (target == null || target.IsDead || _movementService.GetEntityPosition(targetId) == null)
+                return false;
+
+            return filter switch
+            {
+                TargetFilter.Self => ReferenceEquals(source, target),
+                TargetFilter.Allies => source.Team == target.Team,
+                TargetFilter.Enemies => target.IsAttackable && source.Team != target.Team
+                    && source.Team != Team.Neutral && target.Team != Team.Neutral,
+                _ => false
+            };
+        }
+
+        /// <summary>
+        /// Distance in tiles, diagonals count as 1. int.MaxValue if either isn't in the zone.
+        /// </summary>
+        public int Distance(string fromId, string toId)
+        {
+            var from = _movementService.GetEntityPosition(fromId);
+            var to = _movementService.GetEntityPosition(toId);
+            return from == null || to == null ? int.MaxValue : Distance(from, to);
+        }
+
+        private static int Distance(TilePosition a, TilePosition b)
+        {
+            return Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+        }
+
+        public bool HasLineOfSight(string fromId, string toId)
+        {
+            var from = _movementService.GetEntityPosition(fromId);
+            var to = _movementService.GetEntityPosition(toId);
+            return from != null && to != null && _movementService.GetWalkability().HasLineOfSight(from, to);
+        }
+
+        public List<string> GetEntitiesAround(TilePosition center, int radius)
+        {
+            return _entityStats.Keys
+                .Where(id => _movementService.GetEntityPosition(id) is { } position && Distance(position, center) <= radius)
+                .ToList();
+        }
+
+        public void BroadcastAroundEntity(string entityId, object message)
+        {
+            _movementService.BroadcastAroundEntity(entityId, message);
+        }
+
+        public void DealDamage(AbilityCast cast, string targetId, int amount, float attackPowerScaling)
+        {
+            var stats = GetStats(targetId);
+
+            // If this kills the target, the zone removes it inside OnAbilityResult, so get its position first
+            var position = _movementService.GetEntityPosition(targetId);
+
+            float variance = 0.9f + (float)Random.Shared.NextDouble() * 0.2f;
+            int damage = (int)((amount + (int)(cast.SourceStats.AttackPower * attackPowerScaling)) * variance);
+
+            stats.TakeDamage(damage);
+            stats.EnterCombat();
+            cast.SourceStats.EnterCombat();
+
+            var outcome = stats.IsDead ? " [KILLED]" : "";
+            Console.WriteLine($"[Combat] {cast.SourceId} -> {targetId}: {cast.Ability.AbilityId} {damage}dmg (HP {stats.Hp}/{stats.MaxHp}){outcome}");
+
+            var result = new AbilityResultMessage
+            {
+                sourceId = cast.SourceId,
+                targetId = targetId,
+                abilityId = cast.Ability.AbilityId,
+                damage = damage,
+                newTargetHp = stats.Hp,
+                newTargetMaxHp = stats.MaxHp,
+                wasKilled = stats.IsDead,
+                resultType = "hit"
+            };
+            OnAbilityResult?.Invoke(result);
+            _movementService.BroadcastAround(position, result);
+
+            if (GetStats(targetId) == null)
+                return; // died and was removed - entity_died covers it
+
+            _movementService.BroadcastAround(position, new StatsUpdateMessage
+            {
+                playerId = targetId,
+                hp = stats.Hp,
+                maxHp = stats.MaxHp,
+                mana = stats.Mana,
+                maxMana = stats.MaxMana,
+                level = stats.Level
+            });
         }
 
         private void StartCooldown(string playerId, string abilityId, float duration)
@@ -254,15 +374,9 @@ namespace AmberBackend.Combat
             return regenerated;
         }
 
-        private AbilityDefinition GetAbilityDefinition(string abilityId)
+        public AbilityDefinition GetAbility(string abilityId)
         {
-            return abilityId switch
-            {
-                "basic_attack" => AbilityDefinition.BasicAttack,
-                "power_strike" => AbilityDefinition.PowerStrike,
-                "fireball" => AbilityDefinition.Fireball,
-                _ => null
-            };
+            return abilityId != null && _abilities.TryGetValue(abilityId, out var ability) ? ability : null;
         }
 
         public void TickRegen(float deltaSeconds)

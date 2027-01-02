@@ -1,4 +1,5 @@
-﻿using AmberBackend.Database;
+﻿using AmberBackend.Combat;
+using AmberBackend.Database;
 using AmberBackend.Movement;
 using System;
 using System.Collections.Generic;
@@ -29,6 +30,7 @@ namespace AmberBackend.Zones
         private WebSocketServer _webSocketServer;
         private readonly ZoneRepository _zoneRepository;
         private readonly AmberBackend.Spatial.SpatialGrid _spatialGrid;
+        private readonly IReadOnlyDictionary<string, AbilityDefinition> _abilities;
 
         // Region id (e.g. "test_zone") -> canonical zone id ("overworld")
         private readonly Dictionary<string, string> _regionToZone = new Dictionary<string, string>();
@@ -39,7 +41,7 @@ namespace AmberBackend.Zones
         private readonly Dictionary<(int x, int y), string> _worldGrid = new();
         private readonly Dictionary<string, (int x, int y)> _zoneGridPositions = new();
 
-        public ZoneManager(GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid)
+        public ZoneManager(GridAStarPathfinder pathfinder, EnemyRepository enemyRepository, ZoneRepository zoneRepository, AmberBackend.Spatial.SpatialGrid spatialGrid, IReadOnlyDictionary<string, AbilityDefinition> abilities)
         {
             //_tilemaps = tilemaps;
             _pathfinder = pathfinder;
@@ -47,6 +49,7 @@ namespace AmberBackend.Zones
             _zoneRepository = zoneRepository;
             _enemyTemplates = enemyRepository.LoadTemplates();
             _spatialGrid = spatialGrid;
+            _abilities = abilities;
         }
 
         // Set the WebSocketServer after construction
@@ -89,7 +92,7 @@ namespace AmberBackend.Zones
                 MaxY = regions.Max(r => r.MaxY)
             };
 
-            var zone = new Zone(definition, _pathfinder, _spatialGrid);
+            var zone = new Zone(definition, _pathfinder, _spatialGrid, _abilities);
             zone.SetBroadcaster(_webSocketServer);
 
             // Merge every region's content into the one overworld zone
@@ -149,7 +152,7 @@ namespace AmberBackend.Zones
                 throw new InvalidOperationException("WebSocketServer must be set before creating zones");
             }
 
-            var zone = new Zone(definition, _pathfinder, new AmberBackend.Spatial.SpatialGrid());
+            var zone = new Zone(definition, _pathfinder, new AmberBackend.Spatial.SpatialGrid(), _abilities);
             zone.SetBroadcaster(_webSocketServer);
 
             var enemySpawns = _enemyRepository.LoadSpawnsForZone(definition.ZoneId, _enemyTemplates);
