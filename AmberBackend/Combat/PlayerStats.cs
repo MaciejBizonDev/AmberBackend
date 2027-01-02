@@ -1,5 +1,13 @@
 ﻿namespace AmberBackend.Combat
 {
+    /// <summary>Players and enemies fight each other. Neutral entities (NPCs) fight nobody.</summary>
+    public enum Team
+    {
+        Neutral,
+        Player,
+        Enemy
+    }
+
     public class PlayerStats
     {
         public string PlayerId { get; set; }
@@ -10,6 +18,7 @@
         public int Level { get; set; }
         public int AttackPower { get; set; }
         public bool IsAttackable { get; set; } = true;
+        public Team Team { get; set; } = Team.Neutral;
 
         // Regeneration and combat state
         private const double CombatSeconds = 5;   // in combat until this long after the last combat event

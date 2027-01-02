@@ -59,7 +59,7 @@ namespace AmberBackend.Zones
         private readonly Dictionary<string, NpcSpawnPoint> _npcSpawns = new Dictionary<string, NpcSpawnPoint>();
         private int _statsBroadcastCounter = 0;
 
-        public Zone(ZoneDefinition definition, GridAStarPathfinder pathfinder, AmberBackend.Spatial.SpatialGrid spatialGrid)
+        public Zone(ZoneDefinition definition, GridAStarPathfinder pathfinder, AmberBackend.Spatial.SpatialGrid spatialGrid, IReadOnlyDictionary<string, AbilityDefinition> abilities)
         {
             ZoneId = definition.ZoneId;
             Name = definition.Name;
@@ -93,7 +93,7 @@ namespace AmberBackend.Zones
 
             MovementService = new MovementService(walkability, spatialGrid);
             NPCService = new NPCService(MovementService.GetWalkability().IsWalkable);
-            CombatService = new CombatService(MovementService);
+            CombatService = new CombatService(MovementService, abilities);
 
             CombatService.OnAbilityResult += HandleAbilityResult;
 
@@ -196,7 +196,8 @@ namespace AmberBackend.Zones
                 Level = 1,
                 AttackPower = template.AttackPower,
                 Regen = new RegenRates(template.HpRegen, template.ManaRegen),
-                IsAttackable = true
+                IsAttackable = true,
+                Team = Team.Enemy
             });
 
             if (template.AIBehavior != AIBehaviorType.Passive)
@@ -292,6 +293,7 @@ namespace AmberBackend.Zones
                         TickNonAINPCs();
                         UpdateAIPlayerDetection();
                         AIService.Tick(0.1f);
+                        CombatService.TickAbilities();
                         CombatService.TickRegen(0.1f);
                         CheckRespawns();
 
@@ -513,7 +515,7 @@ namespace AmberBackend.Zones
             }
 
             MovementService.RegisterEntity(playerId, spawnPosition, speed: 4f);
-            CombatService.RegisterEntity(playerId, new PlayerStats { PlayerId = playerId, Regen = regen });
+            CombatService.RegisterEntity(playerId, new PlayerStats { PlayerId = playerId, Regen = regen, Team = Team.Player });
 
             // No zone-wide entity_spawned anymore: other players nearby get it
             // from interest management on the next tick.

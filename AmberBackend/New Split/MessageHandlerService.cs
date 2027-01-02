@@ -338,7 +338,7 @@ public class MessageHandlerService
         Console.WriteLine($"[MessageHandler] Target pos: ({targetPos.X}, {targetPos.Y})");
         Console.WriteLine($"[MessageHandler] Calling CombatService.UseAbility...");
 
-        zone.CombatService.UseAbility(playerId, request.abilityId, request.targetId, sourcePos, targetPos);
+        zone.CombatService.UseAbility(playerId, request.abilityId, request.targetId);
 
         Console.WriteLine($"[MessageHandler] ===== ABILITY REQUEST COMPLETE =====");
 

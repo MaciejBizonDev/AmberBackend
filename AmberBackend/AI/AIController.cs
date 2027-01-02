@@ -45,6 +45,10 @@ namespace AmberBackend.AI
             // Find nearest player as target
             UpdateTarget();
 
+            // Moving or attacking would interrupt the cast
+            if (Context.CombatService.IsCasting(EntityId))
+                return;
+
             // Execute behavior tree
             var status = RootNode.Execute(Context);
 

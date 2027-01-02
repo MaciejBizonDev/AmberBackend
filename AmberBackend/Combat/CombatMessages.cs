@@ -39,6 +39,34 @@ namespace AmberBackend.Combat
         public int level;
     }
 
+    // Someone started casting. Followed by ability_cast_cancelled if it is interrupted.
+    public class AbilityCastMessage
+    {
+        public string type = "ability_cast";
+        public string sourceId;
+        public string targetId;
+        public string abilityId;
+        public float duration;
+    }
+
+    public class AbilityCastCancelledMessage
+    {
+        public string type = "ability_cast_cancelled";
+        public string sourceId;
+        public string abilityId;
+    }
+
+    // Purely visual: the damage arrives as ability_result after duration seconds
+    public class ProjectileMessage
+    {
+        public string type = "projectile";
+        public string sourceId;
+        public string targetId;
+        public string abilityId;
+        public string prefab;
+        public float duration;
+    }
+
     public class CooldownMessage
     {
         public string type = "cooldown_start";

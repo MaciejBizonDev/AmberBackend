@@ -31,13 +31,8 @@
             }
 
             // Use ability
-            context.CombatService.UseAbility(
-                context.EntityId,
-                _abilityId,
-                context.TargetPlayerId,
-                context.CurrentPosition,
-                context.TargetPosition
-            );
+            if (!context.CombatService.UseAbility(context.EntityId, _abilityId, context.TargetPlayerId))
+                return NodeStatus.Failure;
 
             ability.MarkUsed(context.CurrentTime);
 
